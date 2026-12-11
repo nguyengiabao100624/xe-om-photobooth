@@ -1,0 +1,11 @@
+node_modules
+dist
+.vendor-skills
+playwright-report
+test-results
+*.log
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.DS_Store

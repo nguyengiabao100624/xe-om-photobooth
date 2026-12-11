@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="darkroom"] {
+  /* Pure Obsidian Darkroom — zero AI warm/purple mud, pure chroma 0 */
+  --bg: oklch(0.095 0 0);
+  --surface: oklch(0.145 0 0);
+  --surface-2: oklch(0.195 0 0);
+  --border: oklch(0.27 0 0);
+  --ink: oklch(0.965 0 0);
+  --muted: oklch(0.71 0 0);
+
+  /* Brand Seed: Optical Cobalt (hue 242, WCAG AA >5.8:1 with white text) + Xe Om Hi-Vis Lime + Shutter Vermilion */
+  --primary: oklch(0.50 0.16 242);
+  --primary-hover: oklch(0.55 0.16 242);
+  --primary-ink: oklch(1 0 0);
+
+  --hivis: oklch(0.76 0.19 145);
+  --hivis-soft: oklch(0.24 0.06 145);
+  --hivis-ink: oklch(0.11 0.02 145);
+
+  --accent: oklch(0.52 0.21 25);
+  --accent-hover: oklch(0.57 0.21 25);
+  --accent-ink: oklch(1 0 0);
+
+  --danger: oklch(0.68 0.20 25);
+  --success: oklch(0.72 0.18 148);
+  --warning: oklch(0.79 0.16 82);
+
+  --focus-ring: oklch(0.78 0.19 145);
+}
+
+[data-theme="lightbox"] {
+  /* Pure Archival White Lightbox — zero beige/cream slop */
+  --bg: oklch(1 0 0);
+  --surface: oklch(0.96 0.003 242);
+  --surface-2: oklch(0.92 0.005 242);
+  --border: oklch(0.85 0.006 242);
+  --ink: oklch(0.14 0.008 242);
+  --muted: oklch(0.43 0.012 242);
+
+  --primary: oklch(0.47 0.16 242);
+  --primary-hover: oklch(0.42 0.16 242);
+  --primary-ink: oklch(1 0 0);
+
+  --hivis: oklch(0.46 0.16 148);
+  --hivis-soft: oklch(0.94 0.04 148);
+  --hivis-ink: oklch(1 0 0);
+
+  --accent: oklch(0.50 0.21 25);
+  --accent-hover: oklch(0.45 0.21 25);
+  --accent-ink: oklch(1 0 0);
+
+  --danger: oklch(0.49 0.21 25);
+  --success: oklch(0.50 0.16 148);
+  --warning: oklch(0.62 0.16 75);
+
+  --focus-ring: oklch(0.49 0.16 242);
+}
+
+/* Semantic Z-Index Layers — never arbitrary 9999 */
+:root {
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-ringlight: 30;
+  --z-flash: 40;
+  --z-backdrop: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+
+  --ease-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible visible focus indicator across all controls (WCAG 2.2 AA 2.4.11) */
+:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Compact horizontal pill rails for 1-handed thumb scrolling on phones */
+.rail-scroll {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe area utilities for notched iPhones & bottom home indicator */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+/* Crisp Studio Buttons — inside @layer components so Tailwind responsive utilities (hidden sm:inline-flex) always win cleanly */
+@layer components {
+  .btn-studio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.625rem 1.125rem;
+    border-radius: 9999px;
+    font-weight: 600;
+    font-size: 0.9375rem;
+    line-height: 1.2;
+    border: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: transform 160ms var(--ease-expo), background-color 160ms var(--ease-expo),
+      border-color 160ms var(--ease-expo), opacity 160ms var(--ease-expo);
+  }
+  .btn-studio:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn-studio:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background-color: var(--primary);
+    color: var(--primary-ink);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+  }
+
+  .btn-hivis {
+    background-color: var(--hivis);
+    color: var(--hivis-ink);
+  }
+  .btn-hivis:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  .btn-shutter {
+    background-color: var(--accent);
+    color: var(--accent-ink);
+  }
+  .btn-shutter:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+  }
+
+  .btn-ghost {
+    background-color: var(--surface);
+    color: var(--ink);
+    border-color: var(--border);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background-color: var(--surface-2);
+  }
+
+  /* Panel surface — crisp 12-16px optical radii, single hairline border, no wide ghost shadow */
+  .studio-panel {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }
+}
+
+/* Shutter flash animation */
+@keyframes kromaFlash {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.animate-shutter-flash {
+  animation: kromaFlash 260ms var(--ease-expo) forwards;
+}
+
+/* Strict reduced-motion support (mandatory WCAG & impeccable rule) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-shutter-flash {
+    animation: none !important;
+    opacity: 0.25;
+  }
+}

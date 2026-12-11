@@ -1,0 +1,47 @@
+{
+  "name": "kroma-photobooth",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:fsm": "vitest run tests/fsm",
+    "test:combinatorial": "vitest run tests/combinatorial",
+    "test:fuzz": "vitest run tests/fuzz",
+    "test:edges": "vitest run tests/edge-cases",
+    "test:e2e": "playwright test",
+    "test:all": "npm run typecheck && npm run test && npm run build && npm run test:e2e"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "gifenc": "^1.0.3",
+    "idb": "^8.0.3",
+    "jspdf": "^3.0.1",
+    "mp4-muxer": "^5.1.4",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.1",
+    "@playwright/test": "^1.52.0",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "fast-check": "^4.1.1",
+    "happy-dom": "^17.4.4",
+    "tailwindcss": "^4.1.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
