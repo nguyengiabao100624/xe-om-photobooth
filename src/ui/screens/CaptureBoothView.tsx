@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowsLeftRight,
   Camera,
   CameraRotate,
   Clock,
   FilmStrip,
+  GridFour,
   Image as ImageIcon,
   Lightbulb,
+  MagicWand,
   Sliders,
+  Smiley,
   Sparkle,
   SpeakerHigh,
   SpeakerSlash,
@@ -21,8 +25,17 @@ import {
 } from '@/core/checkin/checkinDomain';
 import { ALL_LAYOUT_IDS, LAYOUT_CATALOG } from '@/core/layouts/layoutSolver';
 import type { CountdownSeconds, RingLightPresetId } from '@/core/types';
+import {
+  AR_FACE_PROPS,
+  drawArFacePropsOnCanvas,
+  faceArEngine,
+  type ArFacePropId,
+  type DetectedFaceAnchors,
+  type FaceEngineStatus,
+} from '@/engine/ar/faceArEngine';
 import { shutterAudio } from '@/engine/audio/shutterSynth';
-import { drawDemoStudioFrame } from '@/engine/camera/cameraManager';
+import { drawDemoStudioFrame, preloadDemoPortraits } from '@/engine/camera/cameraManager';
+import { STICKER_BY_ID } from '@/engine/compositor/frameStyles';
 import { decodeUploadedPhotosBatch } from '@/engine/upload/imageDecoder';
 import {
   ALL_FILTER_IDS,
@@ -36,8 +49,9 @@ import {
   registerCaptureFrameHandler,
   useBoothStore,
 } from '@/store/useBoothStore';
+import { StickerThumb } from '@/ui/components/StickerThumb';
 
-type BoothQuickPanel = 'none' | 'checkin' | 'filter' | 'layout' | 'light';
+type BoothQuickPanel = 'none' | 'ar' | 'checkin' | 'filter' | 'layout' | 'light';
 
 const COUNTDOWN_OPTIONS: CountdownSeconds[] = [0, 1, 3, 5, 10];
 const RING_OPTIONS: RingLightPresetId[] = [
@@ -47,6 +61,24 @@ const RING_OPTIONS: RingLightPresetId[] = [
   'haru-ice',
   'soft-rose',
   'studio-warm',
+];
+
+const POSE_COACH_VI = [
+  'Giơ chữ V cười tươi chuẩn Hàn ✌️',
+  'Nghiêng đầu tạo dáng cool ngầu 😎',
+  'Thả tim má hoặc cầm ly cà phê 🫶',
+  'Nháy mắt chốt đơn 5★ cực xinh 😉',
+  'Cười híp mắt tự nhiên hết cỡ ✨',
+  'Pose bất ngờ tự do theo gu bạn 🔥',
+];
+
+const POSE_COACH_EN = [
+  'Bright K-4Cut V-sign smile ✌️',
+  'Slight head tilt — street cool 😎',
+  'Cheek heart or hold your coffee 🫶',
+  'Playful 5★ wink finale 😉',
+  'Big genuine laugh candid ✨',
+  'Freestyle surprise pose 🔥',
 ];
 
 export function CaptureBoothView() {
@@ -61,15 +93,39 @@ export function CaptureBoothView() {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const arOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const demoCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<LiveFilterRenderer | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const burstBufferRef = useRef<string[]>([]);
   const shotCounterRef = useRef(0);
+  const latestFacesRef = useRef<DetectedFaceAnchors[]>([]);
+  const activeArPropRef = useRef<ArFacePropId>('none');
 
-  const [quickPanel, setQuickPanel] = useState<BoothQuickPanel>('checkin');
+  const [quickPanel, setQuickPanel] = useState<BoothQuickPanel>('ar');
   const [renderBackend, setRenderBackend] = useState<RenderBackend>('canvas2d');
   const [renderReady, setRenderReady] = useState(false);
+  const [activeArProp, setActiveArProp] = useState<ArFacePropId>('none');
+  const [faceEngineStatus, setFaceEngineStatus] = useState<FaceEngineStatus>(faceArEngine.status);
+  const [faceLockCount, setFaceLockCount] = useState(0);
+  const [showGrid, setShowGrid] = useState(false);
+  const [showPoseCoach, setShowPoseCoach] = useState(true);
+
+  useEffect(() => {
+    activeArPropRef.current = activeArProp;
+    if (activeArProp !== 'none') {
+      setFaceEngineStatus('loading');
+      void faceArEngine.ensureReady().then((st) => setFaceEngineStatus(st));
+    } else {
+      latestFacesRef.current = [];
+      setFaceLockCount(0);
+      const ov = arOverlayCanvasRef.current;
+      if (ov) {
+        const ctx = ov.getContext('2d');
+        ctx?.clearRect(0, 0, ov.width, ov.height);
+      }
+    }
+  }, [activeArProp]);
 
   const phase = booth.fsm.phase;
   const sourceMode =
@@ -78,6 +134,10 @@ export function CaptureBoothView() {
     booth.fsm.phase === 'shutter_flash'
       ? booth.fsm.sourceMode
       : 'camera';
+
+  useEffect(() => {
+    void preloadDemoPortraits();
+  }, []);
 
   // Bind MediaStream safely to <video autoplay muted playsinline> (iOS Safari requirement!)
   useEffect(() => {
@@ -117,10 +177,15 @@ export function CaptureBoothView() {
     return () => window.clearTimeout(timer);
   }, [booth.fsm, dispatch]);
 
-  // Real-time WebGL2 (with Canvas2D auto-fallback) viewfinder render loop
+  // Real-time WebGL2 (with Canvas2D auto-fallback) + 478-Point MediaPipe AR Face Prop Loop
   useEffect(() => {
     const canvas = previewCanvasRef.current;
-    if (!canvas || sourceMode === 'upload' || phase === 'camera_error' || phase === 'camera_requesting') {
+    if (
+      !canvas ||
+      sourceMode === 'upload' ||
+      phase === 'camera_error' ||
+      phase === 'camera_requesting'
+    ) {
       return;
     }
 
@@ -139,23 +204,31 @@ export function CaptureBoothView() {
 
     let rafId = 0;
     let lastBurstAt = 0;
+    let lastArDetectAt = 0;
+    let lastReportedFaceCount = -1;
     let markedReady = false;
 
     const tick = (now: number) => {
       const latest = useBoothStore.getState().booth;
       const mirror = latest.config.mirrorPreview;
       let activeSource: HTMLVideoElement | HTMLCanvasElement | null = null;
+      let srcW = 960;
+      let srcH = 720;
 
       if (sourceMode === 'demo' && demoCanvasRef.current) {
         const dctx = demoCanvasRef.current.getContext('2d');
         if (dctx) {
           drawDemoStudioFrame(dctx, 960, 720, now, shotCounterRef.current);
           activeSource = demoCanvasRef.current;
+          srcW = 960;
+          srcH = 720;
         }
       } else if (sourceMode === 'camera' && videoRef.current) {
         const v = videoRef.current;
         if (v.readyState >= 2 && v.videoWidth >= 2 && v.videoHeight >= 2) {
           activeSource = v;
+          srcW = v.videoWidth;
+          srcH = v.videoHeight;
         }
       }
 
@@ -164,6 +237,38 @@ export function CaptureBoothView() {
         if (!markedReady) {
           markedReady = true;
           setRenderReady(true);
+        }
+
+        // Real-time 478-point AI Face Landmark AR Prop overlay
+        const propId = activeArPropRef.current;
+        const ovCanvas = arOverlayCanvasRef.current;
+        if (propId !== 'none' && ovCanvas) {
+          if (ovCanvas.width !== canvas.width || ovCanvas.height !== canvas.height) {
+            ovCanvas.width = canvas.width || srcW;
+            ovCanvas.height = canvas.height || srcH;
+          }
+          if (now - lastArDetectAt > 68) {
+            lastArDetectAt = now;
+            const faces = faceArEngine.detectOnSource(activeSource, srcW, srcH, true);
+            latestFacesRef.current = faces;
+            if (faces.length !== lastReportedFaceCount) {
+              lastReportedFaceCount = faces.length;
+              setFaceLockCount(faces.length);
+            }
+          }
+          const ovCtx = ovCanvas.getContext('2d');
+          if (ovCtx) {
+            ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
+            drawArFacePropsOnCanvas(
+              ovCtx,
+              latestFacesRef.current,
+              propId,
+              ovCanvas.width,
+              ovCanvas.height,
+              mirror,
+              now,
+            );
+          }
         }
 
         // Capture lightweight burst frames during countdown for Live Moment Video / GIF
@@ -180,6 +285,18 @@ export function CaptureBoothView() {
                 mctx.scale(-1, 1);
               }
               mctx.drawImage(activeSource, 0, 0, 400, 300);
+              if (propId !== 'none' && latestFacesRef.current.length > 0) {
+                mctx.setTransform(1, 0, 0, 1, 0, 0);
+                drawArFacePropsOnCanvas(
+                  mctx,
+                  latestFacesRef.current,
+                  propId,
+                  400,
+                  300,
+                  mirror,
+                  now,
+                );
+              }
               const url = mini.toDataURL('image/jpeg', 0.72);
               burstBufferRef.current = [...burstBufferRef.current.slice(-3), url];
             }
@@ -202,7 +319,7 @@ export function CaptureBoothView() {
     };
   }, [dispatch, phase, sourceMode]);
 
-  // Shutter frame capture callback invoked by FSM effect
+  // Shutter frame capture callback invoked by FSM effect — bakes live AR Face Props cleanly!
   const captureCurrentFrame = useCallback(
     (shotIndex: number) => {
       const latest = useBoothStore.getState().booth;
@@ -229,7 +346,6 @@ export function CaptureBoothView() {
             ? source.height
             : 720;
 
-      // Bound captured frame below 1600px max edge for crisp 300-DPI slots without iOS RAM spikes
       const capScale = Math.min(1, 1600 / Math.max(1, rawW, rawH));
       const outW = Math.max(2, Math.round(rawW * capScale));
       const outH = Math.max(2, Math.round(rawH * capScale));
@@ -251,6 +367,22 @@ export function CaptureBoothView() {
           }
           ctx.drawImage(source, 0, 0, outW, outH);
           ctx.restore();
+
+          // Bake live AI-tracked AR Face Prop directly into the high-res captured frame!
+          if (activeArPropRef.current !== 'none') {
+            const freshFaces = faceArEngine.detectOnSource(source, rawW, rawH, false);
+            const facesToDraw =
+              freshFaces.length > 0 ? freshFaces : latestFacesRef.current;
+            drawArFacePropsOnCanvas(
+              ctx,
+              facesToDraw,
+              activeArPropRef.current,
+              outW,
+              outH,
+              mirror,
+              performance.now(),
+            );
+          }
         } else {
           drawDemoStudioFrame(ctx, outW, outH, performance.now(), shotIndex);
         }
@@ -263,7 +395,6 @@ export function CaptureBoothView() {
       const liveFrames = [...burstBufferRef.current];
       burstBufferRef.current = [];
 
-      // Brief 180ms optical shutter flash beat before completing shot
       window.setTimeout(() => {
         dispatch({
           type: 'SHUTTER_COMPLETE',
@@ -289,7 +420,7 @@ export function CaptureBoothView() {
     return () => registerCaptureFrameHandler(null);
   }, [captureCurrentFrame]);
 
-  // Keyboard shortcuts: Space/Enter shoot, Escape cancel
+  // Keyboard shortcuts: Space shoot, Escape cancel
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -329,6 +460,18 @@ export function CaptureBoothView() {
   const layoutMeta = LAYOUT_CATALOG[booth.config.layoutId];
   const activeCheckInSpec = CHECKIN_STATUS_CATALOG[booth.studio.checkIn.status];
 
+  const currentShotNum =
+    booth.fsm.phase === 'countdown' || booth.fsm.phase === 'shutter_flash'
+      ? booth.fsm.shotIndex
+      : 0;
+  const poseText =
+    (locale === 'vi' ? POSE_COACH_VI : POSE_COACH_EN)[currentShotNum % POSE_COACH_VI.length]!;
+
+  const countdownRatio =
+    booth.fsm.phase === 'countdown' && booth.fsm.totalSeconds > 0
+      ? booth.fsm.secondsRemaining / booth.fsm.totalSeconds
+      : 1;
+
   return (
     <section
       className="relative flex w-full max-w-full shrink-0 flex-col overflow-hidden"
@@ -338,7 +481,6 @@ export function CaptureBoothView() {
         minHeight: '260px',
       }}
     >
-      {/* Hidden hardware video element with iOS Safari mandatory attributes */}
       <video
         ref={videoRef}
         autoPlay
@@ -358,7 +500,6 @@ export function CaptureBoothView() {
         data-testid="booth-file-input"
       />
 
-      {/* Full-viewport shutter xenon flash overlay */}
       {phase === 'shutter_flash' && booth.config.shutterFlashEnabled && (
         <div
           className="animate-shutter-flash pointer-events-none fixed inset-0 bg-white"
@@ -367,27 +508,26 @@ export function CaptureBoothView() {
         />
       )}
 
-      {/* Main auto-fit cockpit container (stacks vertically on portrait phones, side-by-side on landscape phones/tablets/desktop) */}
+      {/* Main auto-fit cockpit container */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 px-3 py-2 sm:px-5 sm:py-3 md:grid md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] md:gap-4">
-        {/* CENTER VIEWFINDER — shrinks & grows mathematically to fit ANY screen without overflow or cropping */}
+        {/* CENTER VIEWFINDER — Live WebGL2 + MediaPipe 478-pt AR Overlay + HUD */}
         <div className="relative flex h-full min-h-0 flex-1 flex-col items-center justify-center md:col-span-7 lg:col-span-8">
           <div
-            className="relative flex h-full max-h-full w-full max-w-2xl items-center justify-center overflow-hidden rounded-2xl border transition-[border-width,border-color,box-shadow] duration-200"
+            className="relative flex h-full max-h-full w-full max-w-2xl items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200"
             style={{
-              backgroundColor: '#050507',
+              backgroundColor: '#07080b',
               borderColor:
                 booth.config.ringLight === 'off' ? 'var(--border)' : ringSpec.colorHex,
               borderWidth: booth.config.ringLight === 'off' ? '1px' : `${ringBorderPx}px`,
               boxShadow:
                 booth.config.ringLight === 'off'
-                  ? 'none'
-                  : `inset 0 0 ${Math.round(booth.config.ringLightIntensity * 44)}px ${ringSpec.glowCss}`,
+                  ? '0 24px 60px -24px rgba(0, 0, 0, 0.7)'
+                  : `inset 0 0 ${Math.round(booth.config.ringLightIntensity * 46)}px ${ringSpec.glowCss}`,
             }}
           >
-            {/* Camera connecting state */}
             {phase === 'camera_requesting' && (
               <div className="flex flex-col items-center gap-3 p-6 text-center text-white">
-                <div className="h-9 w-9 animate-spin rounded-full border-2 border-white/25 border-t-[var(--hivis)]" />
+                <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/20 border-t-[var(--hivis)]" />
                 <p className="text-sm font-semibold">{t.booth.cameraConnecting}</p>
                 <div className="flex flex-wrap justify-center gap-2 pt-2">
                   <button
@@ -409,7 +549,6 @@ export function CaptureBoothView() {
               </div>
             )}
 
-            {/* Camera error recovery card — names concrete recovery actions */}
             {phase === 'camera_error' && (
               <div
                 className="flex max-w-md flex-col items-center gap-4 p-5 text-center"
@@ -444,34 +583,34 @@ export function CaptureBoothView() {
                     <ImageIcon size={17} weight="bold" aria-hidden="true" />
                     <span>{t.booth.uploadAction}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => dispatch({ type: 'REQUEST_CAMERA' })}
-                    className="btn-studio btn-ghost !min-h-[44px] !text-sm"
-                  >
-                    {t.booth.retryCamera}
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: 'REQUEST_CAMERA' })}
+                  className="btn-studio btn-ghost !min-h-[40px] !text-xs"
+                >
+                  {t.booth.retryCamera}
+                </button>
               </div>
             )}
 
-            {/* Upload-only staging surface */}
             {phase === 'preview' && sourceMode === 'upload' && (
               <div className="flex max-w-md flex-col items-center gap-4 p-6 text-center text-white">
-                <ImageIcon size={44} weight="light" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+                <div
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                  style={{ backgroundColor: 'var(--hivis-soft)', color: 'var(--hivis)' }}
+                >
+                  <ImageIcon size={30} weight="duotone" aria-hidden="true" />
+                </div>
                 <div>
-                  <h2 className="font-display text-lg font-bold">
+                  <h2 className="font-display text-xl font-bold">{t.booth.uploadMode}</h2>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-300 sm:text-sm">
                     {locale === 'vi'
-                      ? `Chọn ${layoutMeta.slotCount} ảnh để ghép dải`
-                      : `Choose ${layoutMeta.slotCount} photos for your strip`}
-                  </h2>
-                  <p className="mt-1 text-xs text-zinc-300">
-                    {locale === 'vi'
-                      ? `Đã nạp ${booth.capturedPool.length}/${layoutMeta.slotCount} ảnh · Hỗ trợ PNG, JPG, WebP (tự xử lý xoay EXIF)`
-                      : `Loaded ${booth.capturedPool.length}/${layoutMeta.slotCount} photos · PNG, JPG, WebP supported`}
+                      ? `Chọn từ 1 đến ${layoutMeta.slotCount} ảnh JPEG/PNG/WebP có sẵn trên máy để ghép ngay vào dải 4-cut.`
+                      : `Select 1–${layoutMeta.slotCount} local JPEG/PNG/WebP photos to compose directly into your strip.`}
                   </p>
                 </div>
-                <div className="flex flex-wrap justify-center gap-2">
+                <div className="flex flex-wrap justify-center gap-2.5">
                   <button
                     type="button"
                     data-testid="upload-pick-files-btn"
@@ -484,357 +623,529 @@ export function CaptureBoothView() {
                   <button
                     type="button"
                     onClick={() => dispatch({ type: 'ACTIVATE_DEMO_MODE' })}
-                    className="btn-studio btn-ghost"
+                    className="btn-studio btn-ghost !text-xs"
                   >
                     {t.booth.demoMode}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => dispatch({ type: 'REQUEST_CAMERA' })}
-                    className="btn-studio btn-ghost"
-                  >
-                    {t.booth.retryCamera}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Live WebGL2 / Canvas2D Viewfinder */}
-            {sourceMode !== 'upload' && phase !== 'camera_error' && phase !== 'camera_requesting' && (
-              <>
-                <canvas
-                  ref={previewCanvasRef}
-                  data-testid="viewfinder-canvas"
-                  data-render-status={renderReady ? 'ready' : 'loading'}
-                  data-render-backend={renderBackend}
-                  className="h-full w-full object-cover"
-                />
+            {phase !== 'camera_requesting' &&
+              phase !== 'camera_error' &&
+              sourceMode !== 'upload' && (
+                <>
+                  {/* Base WebGL2 / Canvas2D Filtered Video Canvas */}
+                  <canvas
+                    ref={previewCanvasRef}
+                    data-testid="viewfinder-canvas"
+                    data-render-status={renderReady ? 'ready' : 'loading'}
+                    data-render-backend={renderBackend}
+                    className="h-full w-full object-cover"
+                  />
 
-                {/* Top optical telemetry overlay */}
-                <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: sourceMode === 'demo' ? 'var(--hivis)' : 'var(--accent)' }}
-                    />
-                    <span className="font-mono-tabular">
-                      {sourceMode === 'demo' ? 'STUDIO DEMO' : 'LIVE'} · {layoutMeta.cols}×{layoutMeta.rows}
-                    </span>
-                  </div>
+                  {/* Real-Time MediaPipe 478-Point AR Face Prop Overlay Canvas */}
+                  <canvas
+                    ref={arOverlayCanvasRef}
+                    data-testid="ar-overlay-canvas"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                    aria-hidden="true"
+                  />
 
-                  {booth.studio.checkIn.enabled && (
-                    <div
-                      className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
-                      style={{ backgroundColor: activeCheckInSpec.badgeBgHex }}
-                      data-testid="viewfinder-checkin-pill"
-                    >
-                      <Clock size={13} weight="bold" aria-hidden="true" />
-                      <span>
-                        {locale === 'vi' ? activeCheckInSpec.labelVi : activeCheckInSpec.labelEn}
-                      </span>
+                  {/* Optical Rule-of-Thirds Grid & Corner Viewfinder Reticles */}
+                  {showGrid && (
+                    <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+                      <div className="absolute inset-y-0 left-1/3 w-px bg-white/25" />
+                      <div className="absolute inset-y-0 left-2/3 w-px bg-white/25" />
+                      <div className="absolute inset-x-0 top-1/3 h-px bg-white/25" />
+                      <div className="absolute inset-x-0 top-2/3 h-px bg-white/25" />
                     </div>
                   )}
-                </div>
 
-                {/* Live Countdown Overlay + Accessible assertive announcement */}
-                {booth.fsm.phase === 'countdown' && (
-                  <div
-                    className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/25"
-                    aria-live="assertive"
-                    data-testid="countdown-overlay"
-                  >
-                    {booth.fsm.pausedByHiddenTab ? (
-                      <div className="rounded-xl bg-black/85 px-4 py-3 text-center text-sm font-semibold text-white">
-                        {t.booth.pausedTab}
-                      </div>
-                    ) : (
-                      <>
-                        <span className="font-mono-tabular text-[clamp(4.5rem,18vw,8.5rem)] font-bold leading-none text-white drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]">
-                          {booth.fsm.secondsRemaining}
-                        </span>
-                        <span className="font-mono-tabular mt-2 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white">
-                          {booth.fsm.retakeSlotIndex !== null
-                            ? `${t.booth.retakeSlot} #${booth.fsm.retakeSlotIndex + 1}`
-                            : `${booth.fsm.shotIndex + 1} / ${booth.fsm.targetShots}`}
-                        </span>
-                      </>
-                    )}
+                  {/* Subtle Leica/Camera L-Bracket Corners */}
+                  <div className="pointer-events-none absolute inset-3" aria-hidden="true">
+                    <span className="absolute left-0 top-0 h-4 w-4 border-l-2 border-t-2 border-white/40" />
+                    <span className="absolute right-0 top-0 h-4 w-4 border-r-2 border-t-2 border-white/40" />
+                    <span className="absolute bottom-0 left-0 h-4 w-4 border-b-2 border-l-2 border-white/40" />
+                    <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-white/40" />
                   </div>
-                )}
-              </>
-            )}
+
+                  {/* Top Optical Telemetry + AR Face Lock + Check-In Pill */}
+                  <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      <div className="flex items-center gap-1.5 rounded-full bg-black/72 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                        <span
+                          className="animate-live-dot h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor:
+                              sourceMode === 'demo' ? 'var(--hivis)' : 'var(--accent)',
+                          }}
+                        />
+                        <span className="font-mono-tabular">
+                          {sourceMode === 'demo' ? 'DEMO' : 'LIVE'} · {layoutMeta.cols}×
+                          {layoutMeta.rows}
+                        </span>
+                      </div>
+
+                      {activeArProp !== 'none' && (
+                        <div
+                          data-testid="ar-status-pill"
+                          className="flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
+                        >
+                          <MagicWand size={11} weight="fill" style={{ color: 'var(--hivis)' }} />
+                          <span className="font-mono-tabular">
+                            {faceEngineStatus === 'loading'
+                              ? locale === 'vi'
+                                ? 'Nạp AI...'
+                                : 'Loading AI...'
+                              : faceLockCount > 0
+                                ? `AI FACE · ${faceLockCount}`
+                                : locale === 'vi'
+                                  ? 'AI AR'
+                                  : 'AI AR'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pointer-events-auto flex items-center gap-1">
+                      {booth.studio.checkIn.enabled && (
+                        <div
+                          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-sm"
+                          style={{ backgroundColor: activeCheckInSpec.badgeBgHex }}
+                          data-testid="viewfinder-checkin-pill"
+                        >
+                          <Clock size={11} weight="bold" aria-hidden="true" />
+                          <span>
+                            {locale === 'vi'
+                              ? activeCheckInSpec.labelVi
+                              : activeCheckInSpec.labelEn}
+                          </span>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowGrid((g) => !g)}
+                        aria-label={locale === 'vi' ? 'Bật/tắt lưới 1/3' : 'Toggle grid'}
+                        title={locale === 'vi' ? 'Lưới căn góc 1/3' : 'Rule of thirds grid'}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-colors hover:bg-black/85"
+                        style={{
+                          color: showGrid ? 'var(--hivis)' : '#ffffff',
+                        }}
+                      >
+                        <GridFour size={13} weight={showGrid ? 'fill' : 'regular'} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowPoseCoach((p) => !p)}
+                        aria-label={locale === 'vi' ? 'Bật/tắt gợi ý tạo dáng' : 'Toggle pose coach'}
+                        title={locale === 'vi' ? 'Gợi ý tạo dáng' : 'Pose coach'}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-colors hover:bg-black/85"
+                        style={{
+                          color: showPoseCoach ? 'var(--hivis)' : '#ffffff',
+                        }}
+                      >
+                        <Smiley size={13} weight={showPoseCoach ? 'fill' : 'regular'} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Animated Pose Coach Prompt Pill (Bottom of Viewfinder) */}
+                  {showPoseCoach && !isShooting && (
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
+                      <motion.div
+                        key={poseText}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md"
+                      >
+                        {poseText}
+                      </motion.div>
+                    </div>
+                  )}
+
+                  {/* Live Film-Tray Strip During Multi-Shot Session */}
+                  {isShooting && booth.capturedPool.length > 0 && (
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center gap-1.5">
+                      {booth.capturedPool.slice(-4).map((shot, idx) => (
+                        <motion.div
+                          key={shot.id}
+                          initial={{ opacity: 0, y: 18, scale: 0.7 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                          className="h-11 w-14 overflow-hidden rounded-lg border-2 border-white/85 shadow-lg"
+                        >
+                          <img
+                            src={shot.dataUrl}
+                            alt={`Shot ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </motion.div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Spring-Animated Circular Optical SVG Countdown Overlay */}
+                  <AnimatePresence>
+                    {booth.fsm.phase === 'countdown' && (
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/30 backdrop-blur-[2px]"
+                        aria-live="assertive"
+                        data-testid="countdown-overlay"
+                      >
+                        {booth.fsm.pausedByHiddenTab ? (
+                          <div className="rounded-2xl bg-black/85 px-5 py-3 text-center text-sm font-semibold text-white">
+                            {t.booth.pausedTab}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="relative flex h-36 w-36 items-center justify-center sm:h-44 sm:w-44">
+                              <svg
+                                className="absolute inset-0 h-full w-full -rotate-90"
+                                viewBox="0 0 120 120"
+                                aria-hidden="true"
+                              >
+                                <circle
+                                  cx="60"
+                                  cy="60"
+                                  r="52"
+                                  fill="rgba(0,0,0,0.42)"
+                                  stroke="rgba(255,255,255,0.22)"
+                                  strokeWidth="6"
+                                />
+                                <circle
+                                  cx="60"
+                                  cy="60"
+                                  r="52"
+                                  fill="none"
+                                  stroke="var(--hivis)"
+                                  strokeWidth="6"
+                                  strokeLinecap="round"
+                                  strokeDasharray={326.7}
+                                  strokeDashoffset={326.7 * (1 - countdownRatio)}
+                                  style={{ transition: 'stroke-dashoffset 0.85s ease-out' }}
+                                />
+                              </svg>
+                              <motion.span
+                                key={booth.fsm.secondsRemaining}
+                                initial={{ scale: 1.55, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                                className="font-mono-tabular relative text-6xl font-extrabold leading-none text-white sm:text-7xl"
+                              >
+                                {booth.fsm.secondsRemaining}
+                              </motion.span>
+                            </div>
+                            <span className="font-mono-tabular mt-3 rounded-full bg-black/80 px-3.5 py-1 text-xs font-bold text-white">
+                              {booth.fsm.retakeSlotIndex !== null
+                                ? `${t.booth.retakeSlot} #${booth.fsm.retakeSlotIndex + 1}`
+                                : `${booth.fsm.shotIndex + 1} / ${booth.fsm.targetShots} · ${poseText}`}
+                            </span>
+                          </>
+                        )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
           </div>
         </div>
 
-        {/* CONTROL DOCK — Compact thumb-friendly rail on portrait phones, side-by-side dock on landscape/desktop */}
-        <aside className="flex shrink-0 flex-col gap-2 pb-safe md:col-span-5 md:h-full md:justify-between md:overflow-hidden md:rounded-2xl md:border md:p-3 lg:col-span-4 lg:p-3.5"
+        {/* CONTROL DOCK — Compact thumb-friendly rail on portrait phones, machined dock on landscape/desktop */}
+        <aside
+          className="flex shrink-0 flex-col gap-2 pb-safe md:col-span-5 md:h-full md:justify-between md:overflow-hidden md:rounded-2xl md:border md:p-3 lg:col-span-4 lg:p-3.5"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
         >
           <div className="flex flex-col gap-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
-          {/* Quick Category Switcher Pills — strict ARIA 1.2 tablist separation */}
-          <div className="rail-scroll items-center">
-            <div className="flex shrink-0 items-center gap-2" role="tablist" aria-label="Booth settings">
-              {[
-                { id: 'checkin' as const, icon: Clock, label: t.booth.checkIn, activeBadge: booth.studio.checkIn.enabled },
-                { id: 'filter' as const, icon: Sparkle, label: t.booth.filter, activeBadge: false },
-                { id: 'layout' as const, icon: FilmStrip, label: t.booth.layout, activeBadge: false },
-                { id: 'light' as const, icon: Lightbulb, label: t.booth.ringLight, activeBadge: booth.config.ringLight !== 'off' },
-              ].map((tab) => {
-                const Icon = tab.icon;
-                const open = quickPanel === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={open}
-                    disabled={isShooting}
-                    onClick={() => setQuickPanel(open ? 'none' : tab.id)}
-                    className="flex min-h-[38px] shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:opacity-40"
-                    style={{
-                      backgroundColor: open ? 'var(--primary)' : 'var(--surface)',
-                      color: open ? 'var(--primary-ink)' : 'var(--ink)',
-                      borderColor: open ? 'var(--primary)' : 'var(--border)',
-                    }}
-                  >
-                    <Icon size={15} weight={open ? 'fill' : 'regular'} aria-hidden="true" />
-                    <span>{tab.label}</span>
-                    {tab.activeBadge && !open && (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: 'var(--hivis)' }}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              disabled={isShooting}
-              onClick={() => uploadInputRef.current?.click()}
-              className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold disabled:opacity-40"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            >
-              <ImageIcon size={15} weight="regular" aria-hidden="true" />
-              <span>{t.booth.uploadMode}</span>
-            </button>
-          </div>
-
-          {/* Active Quick-Tray (compact horizontal scroll on mobile so Viewfinder stays huge!) */}
-          {quickPanel !== 'none' && (
-            <div
-              className="rounded-xl border p-2.5"
-              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-            >
-              {quickPanel === 'checkin' && (
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
-                      <input
-                        type="checkbox"
-                        checked={booth.studio.checkIn.enabled}
-                        onChange={(e) =>
-                          dispatch({
-                            type: 'UPDATE_CHECKIN',
-                            patch: { enabled: e.target.checked },
-                          })
-                        }
-                        data-testid="booth-checkin-toggle"
-                        className="h-4 w-4 accent-[var(--hivis)]"
-                      />
-                      <span>{t.studio.checkInToggle}</span>
-                    </label>
-                    <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--muted)' }}>
-                      {booth.studio.checkIn.enabled ? 'ON' : 'OFF'}
-                    </span>
-                  </div>
-
-                  <div className="rail-scroll">
-                    {ALL_CHECKIN_STATUS_IDS.map((statusId) => {
-                      const spec = CHECKIN_STATUS_CATALOG[statusId];
-                      const active =
-                        booth.studio.checkIn.enabled && booth.studio.checkIn.status === statusId;
-                      return (
-                        <button
-                          key={statusId}
-                          type="button"
-                          disabled={isShooting}
-                          data-testid={`booth-checkin-${statusId}`}
-                          onClick={() =>
-                            dispatch({
-                              type: 'UPDATE_CHECKIN',
-                              patch: { enabled: true, status: statusId },
-                            })
-                          }
-                          className="flex min-h-[36px] shrink-0 snap-start items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors"
-                          style={{
-                            backgroundColor: active ? spec.badgeBgHex : 'var(--bg)',
-                            color: active ? spec.badgeTextHex : 'var(--ink)',
-                            borderColor: active ? spec.accentHex : 'var(--border)',
-                          }}
-                        >
-                          <span className="font-mono-tabular text-[10px] font-bold">{spec.code}</span>
-                          <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {quickPanel === 'filter' && (
-                <div className="rail-scroll">
-                  {ALL_FILTER_IDS.map((fid) => {
-                    const spec = FILTER_PRESETS[fid];
-                    const active = booth.studio.filter.preset === fid;
-                    return (
-                      <button
-                        key={fid}
-                        type="button"
-                        disabled={isShooting}
-                        data-testid={`booth-filter-${fid}`}
-                        onClick={() =>
-                          dispatch({
-                            type: 'UPDATE_STUDIO',
-                            studio: {
-                              ...booth.studio,
-                              filter: {
-                                ...booth.studio.filter,
-                                preset: fid,
-                                glow: spec.defaultGlow,
-                                skinSmooth: spec.defaultSkinSmooth,
-                                grain: spec.defaultGrain,
-                                vignette: spec.defaultVignette,
-                              },
-                            },
-                          })
-                        }
-                        className="flex min-h-[38px] shrink-0 snap-start items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold"
-                        style={{
-                          backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
-                          color: active ? 'var(--primary-ink)' : 'var(--ink)',
-                          borderColor: active ? 'var(--primary)' : 'var(--border)',
-                        }}
-                      >
-                        <span
-                          className="h-4 w-4 rounded-full border border-white/30"
-                          style={{ background: spec.swatchGradient }}
-                          aria-hidden="true"
-                        />
-                        <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {quickPanel === 'layout' && (
-                <div className="flex flex-col gap-2">
-                  <div className="rail-scroll">
-                    {ALL_LAYOUT_IDS.map((lid) => {
-                      const meta = LAYOUT_CATALOG[lid];
-                      const active = booth.config.layoutId === lid;
-                      return (
-                        <button
-                          key={lid}
-                          type="button"
-                          disabled={isShooting}
-                          data-testid={`booth-layout-${lid}`}
-                          onClick={() =>
-                            dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
-                          }
-                          className="flex min-h-[38px] shrink-0 snap-start flex-col items-start justify-center rounded-lg border px-3 py-1 text-left"
-                          style={{
-                            backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
-                            color: active ? 'var(--primary-ink)' : 'var(--ink)',
-                            borderColor: active ? 'var(--primary)' : 'var(--border)',
-                          }}
-                        >
-                          <span className="text-xs font-bold">
-                            {locale === 'vi' ? meta.labelVi : meta.labelEn}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Capture mode & Countdown */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-1">
-                      <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
-                      {COUNTDOWN_OPTIONS.map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={isShooting}
-                          data-testid={`countdown-opt-${sec}`}
-                          onClick={() =>
-                            dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
-                          }
-                          className="font-mono-tabular min-h-[30px] min-w-[32px] rounded-md border px-1.5 text-[11px] font-bold"
-                          style={{
-                            backgroundColor:
-                              booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--bg)',
-                            color:
-                              booth.config.countdownSeconds === sec ? 'var(--hivis-ink)' : 'var(--ink)',
-                            borderColor:
-                              booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--border)',
-                          }}
-                        >
-                          {sec === 0 ? '0s' : `${sec}s`}
-                        </button>
-                      ))}
-                    </div>
-
+            {/* Quick Category Switcher Pills — strict ARIA 1.2 tablist separation */}
+            <div className="rail-scroll items-center">
+              <div
+                className="flex shrink-0 items-center gap-1.5"
+                role="tablist"
+                aria-label="Booth settings"
+              >
+                {[
+                  {
+                    id: 'ar' as const,
+                    icon: MagicWand,
+                    label: locale === 'vi' ? 'AR Mặt' : 'AR Face',
+                    activeBadge: activeArProp !== 'none',
+                  },
+                  {
+                    id: 'checkin' as const,
+                    icon: Clock,
+                    label: t.booth.checkIn,
+                    activeBadge: booth.studio.checkIn.enabled,
+                  },
+                  {
+                    id: 'filter' as const,
+                    icon: Sparkle,
+                    label: t.booth.filter,
+                    activeBadge: booth.studio.filter.preset !== 'original',
+                  },
+                  {
+                    id: 'layout' as const,
+                    icon: FilmStrip,
+                    label: t.booth.layout,
+                    activeBadge: false,
+                  },
+                  {
+                    id: 'light' as const,
+                    icon: Lightbulb,
+                    label: t.booth.ringLight,
+                    activeBadge: booth.config.ringLight !== 'off',
+                  },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const open = quickPanel === tab.id;
+                  return (
                     <button
+                      key={tab.id}
                       type="button"
+                      role="tab"
+                      aria-selected={open}
                       disabled={isShooting}
-                      data-testid="toggle-pick-best"
-                      onClick={() =>
-                        dispatch({
-                          type: 'UPDATE_CONFIG',
-                          patch: {
-                            captureMode:
-                              booth.config.captureMode === 'exact' ? 'pick-best' : 'exact',
-                          },
-                        })
-                      }
-                      className="flex min-h-[30px] items-center gap-1 rounded-md border px-2 text-[11px] font-semibold"
+                      onClick={() => setQuickPanel(open ? 'none' : tab.id)}
+                      className="flex min-h-[38px] shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97] disabled:opacity-40"
                       style={{
-                        backgroundColor:
-                          booth.config.captureMode === 'pick-best' ? 'var(--primary)' : 'var(--bg)',
-                        color:
-                          booth.config.captureMode === 'pick-best' ? 'var(--primary-ink)' : 'var(--ink)',
-                        borderColor: 'var(--border)',
+                        backgroundColor: open ? 'var(--primary)' : 'var(--surface)',
+                        color: open ? 'var(--primary-ink)' : 'var(--ink)',
+                        borderColor: open ? 'var(--primary)' : 'var(--border)',
                       }}
                     >
-                      <Sliders size={13} aria-hidden="true" />
-                      <span>
-                        {booth.config.captureMode === 'pick-best'
-                          ? t.booth.pickBestOn
-                          : t.booth.pickBestOff}
-                      </span>
+                      <Icon size={15} weight={open ? 'fill' : 'regular'} aria-hidden="true" />
+                      <span>{tab.label}</span>
+                      {tab.activeBadge && !open && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: 'var(--hivis)' }}
+                        />
+                      )}
                     </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                disabled={isShooting}
+                onClick={() => uploadInputRef.current?.click()}
+                className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold disabled:opacity-40"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              >
+                <ImageIcon size={15} weight="regular" aria-hidden="true" />
+                <span>{t.booth.uploadMode}</span>
+              </button>
+            </div>
+
+            {/* Compact Readiness Summary on Landscape/Desktop when quick tray is collapsed */}
+            {quickPanel === 'none' && (
+              <div
+                className="hidden flex-col gap-2.5 rounded-2xl border p-3 md:flex"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
+                }}
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-mono-tabular font-bold uppercase tracking-wider" style={{ color: 'var(--hivis)' }}>
+                    {locale === 'vi' ? 'THIẾT LẬP PHIÊN CHỤP' : 'SESSION STATUS'}
+                  </span>
+                  <span className="font-mono-tabular" style={{ color: 'var(--muted)' }}>
+                    {layoutMeta.cols}×{layoutMeta.rows} · {booth.config.countdownSeconds}s
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                    <p style={{ color: 'var(--muted)' }}>{locale === 'vi' ? 'AR Nhận diện mặt' : 'AI Face AR'}</p>
+                    <p className="mt-0.5 truncate font-bold">
+                      {activeArProp === 'none'
+                        ? locale === 'vi'
+                          ? 'Đang tắt'
+                          : 'Off'
+                        : locale === 'vi'
+                          ? AR_FACE_PROPS.find((p) => p.id === activeArProp)?.labelVi
+                          : AR_FACE_PROPS.find((p) => p.id === activeArProp)?.labelEn}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                    <p style={{ color: 'var(--muted)' }}>{locale === 'vi' ? 'Chất màu WebGL2' : 'WebGL2 Look'}</p>
+                    <p className="mt-0.5 truncate font-bold">
+                      {locale === 'vi'
+                        ? FILTER_PRESETS[booth.studio.filter.preset].labelVi
+                        : FILTER_PRESETS[booth.studio.filter.preset].labelEn}
+                    </p>
                   </div>
                 </div>
-              )}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setQuickPanel('ar')}
+                    className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:border-[var(--hivis)]"
+                    style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                  >
+                    {locale === 'vi' ? 'Mở AR Mặt' : 'Open AI AR'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickPanel('filter')}
+                    className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:border-[var(--hivis)]"
+                    style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                  >
+                    {locale === 'vi' ? 'Chọn chất màu' : 'Pick Filter'}
+                  </button>
+                </div>
+              </div>
+            )}
 
-              {quickPanel === 'light' && (
-                <div className="flex flex-col gap-2">
+            {/* Active Quick-Tray */}
+            {quickPanel !== 'none' && (
+              <div
+                className="rounded-2xl border p-2.5"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
+                }}
+              >
+                {quickPanel === 'ar' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
+                      <span className="font-bold">
+                        {locale === 'vi'
+                          ? 'AR Nhận diện khuôn mặt thời gian thực (478 điểm)'
+                          : 'Real-Time AI Face AR Props (478-pt)'}
+                      </span>
+                      <span className="font-mono-tabular" style={{ color: 'var(--hivis)' }}>
+                        {activeArProp === 'none' ? 'OFF' : 'ON'}
+                      </span>
+                    </div>
+                    <div className="rail-scroll">
+                      {AR_FACE_PROPS.map((prop) => {
+                        const active = activeArProp === prop.id;
+                        const stickerDef = prop.stickerId
+                          ? STICKER_BY_ID[prop.stickerId]
+                          : undefined;
+                        return (
+                          <button
+                            key={prop.id}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`booth-ar-${prop.id}`}
+                            onClick={() => setActiveArProp(prop.id)}
+                            className="flex min-h-[56px] min-w-[76px] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center transition-all active:scale-[0.96]"
+                            style={{
+                              backgroundColor: active ? 'var(--hivis-soft)' : 'var(--bg)',
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            {stickerDef ? (
+                              <StickerThumb sticker={stickerDef} size={26} />
+                            ) : prop.id === 'ar-blush-sparkle' ? (
+                              <Sparkle size={22} weight="fill" style={{ color: '#fb7185' }} />
+                            ) : (
+                              <X size={18} style={{ color: 'var(--muted)' }} />
+                            )}
+                            <span className="max-w-[74px] truncate text-[10px] font-bold">
+                              {locale === 'vi' ? prop.labelVi : prop.labelEn}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {quickPanel === 'checkin' && (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                        <input
+                          type="checkbox"
+                          checked={booth.studio.checkIn.enabled}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CHECKIN',
+                              patch: { enabled: e.target.checked },
+                            })
+                          }
+                          data-testid="booth-checkin-toggle"
+                          className="h-4 w-4 accent-[var(--hivis)]"
+                        />
+                        <span>{t.studio.checkInToggle}</span>
+                      </label>
+                      <span className="font-mono-tabular text-[11px]" style={{ color: 'var(--muted)' }}>
+                        {booth.studio.checkIn.enabled ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+
+                    <div className="rail-scroll">
+                      {ALL_CHECKIN_STATUS_IDS.map((statusId) => {
+                        const spec = CHECKIN_STATUS_CATALOG[statusId];
+                        const active =
+                          booth.studio.checkIn.enabled && booth.studio.checkIn.status === statusId;
+                        return (
+                          <button
+                            key={statusId}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`booth-checkin-${statusId}`}
+                            onClick={() =>
+                              dispatch({
+                                type: 'UPDATE_CHECKIN',
+                                patch: { enabled: true, status: statusId },
+                              })
+                            }
+                            className="flex min-h-[36px] shrink-0 snap-start items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors"
+                            style={{
+                              backgroundColor: active ? spec.badgeBgHex : 'var(--bg)',
+                              color: active ? spec.badgeTextHex : 'var(--ink)',
+                              borderColor: active ? spec.accentHex : 'var(--border)',
+                            }}
+                          >
+                            <span className="font-mono-tabular text-[10px] font-bold">{spec.code}</span>
+                            <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {quickPanel === 'filter' && (
                   <div className="rail-scroll">
-                    {RING_OPTIONS.map((rid) => {
-                      const spec = RING_LIGHT_PRESETS[rid];
-                      const active = booth.config.ringLight === rid;
+                    {ALL_FILTER_IDS.map((fid) => {
+                      const spec = FILTER_PRESETS[fid];
+                      const active = booth.studio.filter.preset === fid;
                       return (
                         <button
-                          key={rid}
+                          key={fid}
                           type="button"
+                          disabled={isShooting}
+                          data-testid={`booth-filter-${fid}`}
                           onClick={() =>
-                            dispatch({ type: 'UPDATE_CONFIG', patch: { ringLight: rid } })
+                            dispatch({
+                              type: 'UPDATE_STUDIO',
+                              studio: {
+                                ...booth.studio,
+                                filter: {
+                                  ...booth.studio.filter,
+                                  preset: fid,
+                                  glow: spec.defaultGlow,
+                                  skinSmooth: spec.defaultSkinSmooth,
+                                  grain: spec.defaultGrain,
+                                  vignette: spec.defaultVignette,
+                                },
+                              },
+                            })
                           }
-                          className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold"
+                          className="flex min-h-[38px] shrink-0 snap-start items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold"
                           style={{
                             backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                             color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -842,8 +1153,8 @@ export function CaptureBoothView() {
                           }}
                         >
                           <span
-                            className="h-3.5 w-3.5 rounded-full border border-black/25"
-                            style={{ backgroundColor: spec.colorHex }}
+                            className="h-4 w-4 rounded-full border border-white/30"
+                            style={{ background: spec.swatchGradient }}
                             aria-hidden="true"
                           />
                           <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
@@ -851,56 +1162,177 @@ export function CaptureBoothView() {
                       );
                     })}
                   </div>
-                  {booth.config.ringLight !== 'off' && (
-                    <label className="flex items-center gap-3 text-xs">
-                      <span style={{ color: 'var(--muted)' }}>
-                        {locale === 'vi' ? 'Độ sáng đèn' : 'Brightness'}
+                )}
+
+                {quickPanel === 'layout' && (
+                  <div className="flex flex-col gap-2">
+                    <div className="rail-scroll">
+                      {ALL_LAYOUT_IDS.map((lid) => {
+                        const meta = LAYOUT_CATALOG[lid];
+                        const active = booth.config.layoutId === lid;
+                        return (
+                          <button
+                            key={lid}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`booth-layout-${lid}`}
+                            onClick={() =>
+                              dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
+                            }
+                            className="flex min-h-[38px] shrink-0 snap-start flex-col items-start justify-center rounded-xl border px-3 py-1 text-left"
+                            style={{
+                              backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            <span className="text-xs font-bold">
+                              {locale === 'vi' ? meta.labelVi : meta.labelEn}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1">
+                        <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                        {COUNTDOWN_OPTIONS.map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`countdown-opt-${sec}`}
+                            onClick={() =>
+                              dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
+                            }
+                            className="font-mono-tabular min-h-[30px] min-w-[32px] rounded-lg border px-1.5 text-[11px] font-bold"
+                            style={{
+                              backgroundColor:
+                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--bg)',
+                              color:
+                                booth.config.countdownSeconds === sec ? 'var(--hivis-ink)' : 'var(--ink)',
+                              borderColor:
+                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            {sec === 0 ? '0s' : `${sec}s`}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isShooting}
+                        data-testid="toggle-pick-best"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CONFIG',
+                            patch: {
+                              captureMode:
+                                booth.config.captureMode === 'exact' ? 'pick-best' : 'exact',
+                            },
+                          })
+                        }
+                        className="flex min-h-[30px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold"
+                        style={{
+                          backgroundColor:
+                            booth.config.captureMode === 'pick-best' ? 'var(--primary)' : 'var(--bg)',
+                          color:
+                            booth.config.captureMode === 'pick-best' ? 'var(--primary-ink)' : 'var(--ink)',
+                          borderColor: 'var(--border)',
+                        }}
+                      >
+                        <Sliders size={13} aria-hidden="true" />
+                        <span>
+                          {booth.config.captureMode === 'pick-best'
+                            ? t.booth.pickBestOn
+                            : t.booth.pickBestOff}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {quickPanel === 'light' && (
+                  <div className="flex flex-col gap-2">
+                    <div className="rail-scroll">
+                      {RING_OPTIONS.map((rid) => {
+                        const spec = RING_LIGHT_PRESETS[rid];
+                        const active = booth.config.ringLight === rid;
+                        return (
+                          <button
+                            key={rid}
+                            type="button"
+                            onClick={() =>
+                              dispatch({ type: 'UPDATE_CONFIG', patch: { ringLight: rid } })
+                            }
+                            className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold"
+                            style={{
+                              backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-black/25"
+                              style={{ backgroundColor: spec.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {booth.config.ringLight !== 'off' && (
+                      <label className="flex items-center gap-3 text-xs">
+                        <span style={{ color: 'var(--muted)' }}>
+                          {locale === 'vi' ? 'Độ sáng đèn' : 'Brightness'}
+                        </span>
+                        <input
+                          type="range"
+                          min={0.2}
+                          max={1}
+                          step={0.05}
+                          value={booth.config.ringLightIntensity}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CONFIG',
+                              patch: { ringLightIntensity: Number(e.target.value) },
+                            })
+                          }
+                          className="flex-1 accent-[var(--hivis)]"
+                        />
+                        <span className="font-mono-tabular w-9 text-right font-semibold">
+                          {Math.round(booth.config.ringLightIntensity * 100)}%
+                        </span>
+                      </label>
+                    )}
+                    <label className="flex cursor-pointer items-center justify-between gap-2 pt-1 text-xs">
+                      <span className="font-semibold">
+                        {locale === 'vi' ? 'Chớp đèn Flash khi bấm chụp' : 'Screen shutter flash'}
                       </span>
                       <input
-                        type="range"
-                        min={0.2}
-                        max={1}
-                        step={0.05}
-                        value={booth.config.ringLightIntensity}
+                        type="checkbox"
+                        data-testid="toggle-shutter-flash"
+                        checked={booth.config.shutterFlashEnabled}
                         onChange={(e) =>
                           dispatch({
                             type: 'UPDATE_CONFIG',
-                            patch: { ringLightIntensity: Number(e.target.value) },
+                            patch: { shutterFlashEnabled: e.target.checked },
                           })
                         }
-                        className="flex-1 accent-[var(--hivis)]"
+                        className="h-4 w-4 accent-[var(--hivis)]"
                       />
-                      <span className="font-mono-tabular w-9 text-right font-semibold">
-                        {Math.round(booth.config.ringLightIntensity * 100)}%
-                      </span>
                     </label>
-                  )}
-                  <label className="flex cursor-pointer items-center justify-between gap-2 pt-1 text-xs">
-                    <span className="font-semibold">
-                      {locale === 'vi' ? 'Chớp đèn Flash khi bấm chụp' : 'Screen shutter flash'}
-                    </span>
-                    <input
-                      type="checkbox"
-                      data-testid="toggle-shutter-flash"
-                      checked={booth.config.shutterFlashEnabled}
-                      onChange={(e) =>
-                        dispatch({
-                          type: 'UPDATE_CONFIG',
-                          patch: { shutterFlashEnabled: e.target.checked },
-                        })
-                      }
-                      className="h-4 w-4 accent-[var(--hivis)]"
-                    />
-                  </label>
-                </div>
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Primary Ergonomic Thumb Shutter Bar */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            {/* Left camera utility buttons */}
+          {/* Primary Machined Ergonomic Thumb Shutter Bar */}
+          <div className="flex items-center justify-between gap-2 pt-1">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -913,7 +1345,7 @@ export function CaptureBoothView() {
                 }
                 aria-label={booth.config.mirrorPreview ? t.booth.mirrorOn : t.booth.mirrorOff}
                 title={booth.config.mirrorPreview ? t.booth.mirrorOn : t.booth.mirrorOff}
-                className="flex h-11 w-11 items-center justify-center rounded-full border disabled:opacity-40"
+                className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-95 disabled:opacity-40"
                 style={{
                   backgroundColor: booth.config.mirrorPreview ? 'var(--surface-2)' : 'var(--surface)',
                   borderColor: 'var(--border)',
@@ -933,7 +1365,7 @@ export function CaptureBoothView() {
                 }
                 aria-label={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
                 title={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
-                className="flex h-11 w-11 items-center justify-center rounded-full border disabled:opacity-40"
+                className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-95 disabled:opacity-40"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 {booth.config.soundEnabled ? (
@@ -944,15 +1376,19 @@ export function CaptureBoothView() {
               </button>
             </div>
 
-            {/* Center Shutter Trigger (64px tactile camera release) */}
             {isShooting ? (
               <button
                 type="button"
                 data-testid="cancel-capture-btn"
                 onClick={() => dispatch({ type: 'CANCEL_CAPTURE' })}
-                className="btn-studio btn-ghost !min-h-[56px] !px-6"
+                className="flex h-14 min-w-[132px] items-center justify-center gap-2 whitespace-nowrap rounded-full border px-5 text-sm font-bold transition-transform active:scale-95 sm:h-16 sm:min-w-[148px] sm:text-base"
+                style={{
+                  backgroundColor: 'var(--surface-2)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--ink)',
+                }}
               >
-                <X size={20} weight="bold" aria-hidden="true" />
+                <X size={20} weight="bold" className="shrink-0" aria-hidden="true" />
                 <span>{t.booth.cancel}</span>
               </button>
             ) : (
@@ -965,7 +1401,7 @@ export function CaptureBoothView() {
                   dispatch({ type: 'START_CAPTURE_SESSION' });
                 }}
                 aria-label={t.booth.startShoot}
-                className="flex h-14 min-w-[132px] items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-bold transition-transform active:scale-95 disabled:opacity-40 sm:h-16 sm:min-w-[148px] sm:px-6 sm:text-base"
+                className="flex h-14 min-w-[136px] items-center justify-center gap-2 whitespace-nowrap rounded-full border-2 border-white/25 px-5 text-sm font-bold shadow-[0_12px_28px_-8px_rgba(220,76,54,0.65)] transition-transform hover:scale-[1.02] active:scale-95 disabled:opacity-40 sm:h-16 sm:min-w-[154px] sm:px-6 sm:text-base"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-ink)',
@@ -976,7 +1412,6 @@ export function CaptureBoothView() {
               </button>
             )}
 
-            {/* Right flip camera / demo switcher */}
             <div className="flex items-center gap-1.5">
               {sourceMode === 'camera' ? (
                 <button
@@ -985,7 +1420,7 @@ export function CaptureBoothView() {
                   onClick={() => void switchCamera()}
                   aria-label={t.booth.switchCamera}
                   title={t.booth.switchCamera}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border disabled:opacity-40"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-95 disabled:opacity-40"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                 >
                   <CameraRotate size={20} weight="regular" aria-hidden="true" />
@@ -997,7 +1432,7 @@ export function CaptureBoothView() {
                   onClick={() => dispatch({ type: 'REQUEST_CAMERA' })}
                   aria-label={t.booth.retryCamera}
                   title={t.booth.retryCamera}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border disabled:opacity-40"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border transition-transform active:scale-95 disabled:opacity-40"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                 >
                   <Camera size={19} weight="regular" aria-hidden="true" />
@@ -1012,7 +1447,7 @@ export function CaptureBoothView() {
                   onClick={() => dispatch({ type: 'ACTIVATE_DEMO_MODE' })}
                   aria-label={t.booth.demoMode}
                   title={t.booth.demoMode}
-                  className="font-mono-tabular flex h-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-bold disabled:opacity-40"
+                  className="font-mono-tabular flex h-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-bold transition-transform active:scale-95 disabled:opacity-40"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                 >
                   DEMO

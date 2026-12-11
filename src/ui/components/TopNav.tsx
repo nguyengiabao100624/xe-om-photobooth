@@ -1,5 +1,6 @@
 import {
   Aperture,
+  ArrowUpRight,
   ClockCounterClockwise,
   Heart,
   House,
@@ -12,8 +13,8 @@ import { useBoothStore } from '@/store/useBoothStore';
 
 export function TopNav() {
   const booth = useBoothStore((s) => s.booth);
-  const checkInCount = useBoothStore((s) => s.checkInLogs.length);
   const savedCount = useBoothStore((s) => s.savedSessions.length);
+  const checkInCount = useBoothStore((s) => s.checkInLogs.length);
   const dispatch = useBoothStore((s) => s.dispatch);
   const setTimelineOpen = useBoothStore((s) => s.setTimelineOpen);
   const setDecalModalOpen = useBoothStore((s) => s.setDecalModalOpen);
@@ -25,7 +26,6 @@ export function TopNav() {
     booth.fsm.phase === 'countdown' ||
     booth.fsm.phase === 'shutter_flash' ||
     booth.fsm.phase === 'exporting';
-  const totalVault = checkInCount + savedCount;
 
   const toggleTheme = () => {
     dispatch({
@@ -41,27 +41,54 @@ export function TopNav() {
     });
   };
 
+  const totalVault = savedCount + checkInCount;
+
   return (
     <header
-      className="sticky top-0 w-full border-b pt-safe"
+      className={
+        isLanding
+          ? 'sticky top-0 w-full px-2 pt-safe sm:px-5 sm:pt-3'
+          : 'sticky top-0 w-full border-b pt-safe'
+      }
       style={{
         zIndex: 'var(--z-sticky)',
-        backgroundColor: 'color-mix(in oklch, var(--bg) 92%, transparent)',
-        backdropFilter: 'blur(12px)',
-        borderColor: 'var(--border)',
+        ...(isLanding
+          ? {}
+          : {
+              backgroundColor: 'color-mix(in oklch, var(--bg) 90%, transparent)',
+              backdropFilter: 'blur(16px)',
+              borderColor: 'var(--border)',
+            }),
       }}
     >
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5">
+      <div
+        className={
+          isLanding
+            ? 'mx-auto flex h-14 max-w-6xl items-center justify-between gap-1.5 rounded-full border px-2.5 shadow-[0_12px_36px_-14px_rgba(0,0,0,0.45)] min-[360px]:gap-2 min-[360px]:px-3.5 sm:px-4'
+            : 'mx-auto flex h-14 max-w-7xl items-center justify-between gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5'
+        }
+        style={
+          isLanding
+            ? {
+                backgroundColor: 'color-mix(in oklch, var(--surface) 84%, transparent)',
+                backdropFilter: 'blur(18px)',
+                borderColor: 'var(--border)',
+                boxShadow:
+                  'inset 0 1px 0 var(--inner-highlight), 0 14px 36px -16px rgba(0,0,0,0.45)',
+              }
+            : undefined
+        }
+      >
         {/* Brand mark — native text is the accessible name (WCAG 2.5.3 compliant on all viewports) */}
         <button
           type="button"
           disabled={isBusy}
           onClick={() => dispatch({ type: 'RETURN_LANDING' })}
-          className="flex min-h-[44px] min-w-0 shrink-0 items-center gap-1.5 rounded-lg px-0.5 text-left transition-opacity hover:opacity-85 disabled:opacity-50 min-[360px]:gap-2 min-[360px]:px-1"
+          className="group flex min-h-[44px] min-w-0 shrink-0 items-center gap-1.5 rounded-full px-0.5 text-left transition-opacity hover:opacity-90 disabled:opacity-50 min-[360px]:gap-2 min-[360px]:px-1"
           title={t.booth.backHome}
         >
           <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg min-[360px]:h-8 min-[360px]:w-8"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full shadow-sm transition-transform duration-300 group-hover:rotate-45 min-[360px]:h-8 min-[360px]:w-8"
             style={{ backgroundColor: 'var(--hivis)', color: 'var(--hivis-ink)' }}
           >
             <Aperture size={16} weight="bold" aria-hidden="true" />
@@ -71,7 +98,7 @@ export function TopNav() {
               {t.brandName}
             </span>
             <span
-              className="font-mono-tabular hidden whitespace-nowrap text-[10px] tracking-[0.14em] sm:block"
+              className="font-mono-tabular hidden whitespace-nowrap text-[9.5px] tracking-[0.16em] sm:block"
               style={{ color: 'var(--muted)' }}
             >
               {t.brandSub}
@@ -86,12 +113,12 @@ export function TopNav() {
               type="button"
               disabled={isBusy}
               onClick={() => dispatch({ type: 'RETURN_LANDING' })}
-              className="hidden h-9 w-9 items-center justify-center rounded-full border transition-colors hover:bg-[var(--surface-2)] disabled:opacity-40 sm:inline-flex sm:h-10 sm:w-auto sm:gap-1.5 sm:px-3"
+              className="hidden h-9 w-9 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] disabled:opacity-40 sm:inline-flex sm:h-9 sm:w-auto sm:gap-1.5 sm:px-3"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
               aria-label={t.booth.backHome}
               title={t.booth.backHome}
             >
-              <House size={18} weight="regular" aria-hidden="true" />
+              <House size={16} weight="regular" aria-hidden="true" />
               <span className="hidden text-xs font-semibold md:inline">{t.booth.backHome}</span>
             </button>
           )}
@@ -101,8 +128,8 @@ export function TopNav() {
             disabled={isBusy}
             onClick={() => setTimelineOpen(true)}
             data-testid="open-timeline-btn"
-            className="relative flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:bg-[var(--surface-2)] disabled:opacity-40 min-[360px]:h-9 min-[360px]:w-9 sm:h-10 sm:w-auto sm:gap-1.5 sm:px-3"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="relative flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] disabled:opacity-40 min-[360px]:h-9 min-[360px]:w-9 sm:w-auto sm:gap-1.5 sm:px-3"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
             aria-label={
               totalVault > 0
                 ? `${t.navTimeline} ${totalVault > 99 ? '99+' : totalVault}`
@@ -110,7 +137,7 @@ export function TopNav() {
             }
             title={t.navTimeline}
           >
-            <ClockCounterClockwise size={17} weight="regular" aria-hidden="true" />
+            <ClockCounterClockwise size={16} weight="regular" aria-hidden="true" />
             <span className="hidden text-xs font-semibold sm:inline">{t.navTimeline}</span>
             {totalVault > 0 && (
               <span
@@ -129,8 +156,8 @@ export function TopNav() {
             data-testid="open-decal-btn"
             aria-label={t.navDecal}
             title={t.navDecal}
-            className="flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:bg-[var(--surface-2)] disabled:opacity-40 min-[360px]:h-9 min-[360px]:w-9 sm:h-10 sm:w-auto sm:gap-1.5 sm:px-3"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] disabled:opacity-40 min-[360px]:h-9 min-[360px]:w-9 sm:w-auto sm:gap-1.5 sm:px-3"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
           >
             <QrCode size={16} weight="regular" aria-hidden="true" />
             <span className="hidden text-xs font-semibold md:inline">{t.navDecal}</span>
@@ -140,12 +167,12 @@ export function TopNav() {
             type="button"
             onClick={() => setSupportModalOpen(true)}
             data-testid="open-support-btn"
-            className="flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:w-9 sm:h-10 sm:w-auto sm:gap-1.5 sm:px-3"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:w-9 sm:w-auto sm:gap-1.5 sm:px-3"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
             aria-label={t.navSupport}
             title={t.navSupport}
           >
-            <Heart size={16} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+            <Heart size={15} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             <span className="hidden text-xs font-semibold lg:inline">{t.navSupport}</span>
           </button>
 
@@ -153,8 +180,8 @@ export function TopNav() {
             type="button"
             onClick={toggleLocale}
             data-testid="toggle-locale-btn"
-            className="font-mono-tabular flex h-8 min-w-[32px] items-center justify-center rounded-full border px-1.5 text-[11px] font-semibold transition-colors hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:min-w-[36px] min-[360px]:px-2 min-[360px]:text-xs sm:h-10 sm:min-w-[40px]"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="font-mono-tabular flex h-8 min-w-[32px] items-center justify-center rounded-full border px-1.5 text-[11px] font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:min-w-[36px] min-[360px]:px-2 min-[360px]:text-xs"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
             aria-label={
               booth.config.locale === 'vi'
                 ? 'VI — Switch to English'
@@ -168,8 +195,8 @@ export function TopNav() {
             type="button"
             onClick={toggleTheme}
             data-testid="toggle-theme-btn"
-            className="flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:w-9 sm:h-10 sm:w-10"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="flex h-8 w-8 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[360px]:h-9 min-[360px]:w-9"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
             aria-label={
               booth.config.theme === 'darkroom'
                 ? 'Chuyển sang giao diện Sáng'
@@ -188,9 +215,12 @@ export function TopNav() {
               type="button"
               onClick={() => dispatch({ type: 'ENTER_BOOTH' })}
               data-testid="nav-enter-booth"
-              className="btn-studio btn-hivis hidden !min-h-[40px] !px-4 !text-xs sm:inline-flex"
+              className="btn-studio btn-hivis group hidden !min-h-[38px] !py-1 !pl-4 !pr-1.5 !text-xs sm:inline-flex"
             >
-              {t.navBooth}
+              <span>{t.navBooth}</span>
+              <span className="btn-icon-capsule !h-6 !w-6">
+                <ArrowUpRight size={13} weight="bold" aria-hidden="true" />
+              </span>
             </button>
           )}
         </nav>

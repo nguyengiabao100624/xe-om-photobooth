@@ -2,25 +2,28 @@
 
 :root,
 [data-theme="darkroom"] {
-  /* Pure Obsidian Darkroom — zero AI warm/purple mud, pure chroma 0 */
-  --bg: oklch(0.095 0 0);
-  --surface: oklch(0.145 0 0);
-  --surface-2: oklch(0.195 0 0);
-  --border: oklch(0.27 0 0);
-  --ink: oklch(0.965 0 0);
-  --muted: oklch(0.71 0 0);
+  /* Machined Charcoal Darkroom (NEVER pure #000000) — subtle cool-neutral obsidian depth */
+  --bg: oklch(0.115 0.006 250);
+  --surface: oklch(0.155 0.007 250);
+  --surface-2: oklch(0.205 0.008 250);
+  --bezel-bg: rgba(255, 255, 255, 0.035);
+  --bezel-ring: rgba(255, 255, 255, 0.09);
+  --inner-highlight: rgba(255, 255, 255, 0.11);
+  --border: oklch(0.265 0.008 250);
+  --ink: oklch(0.97 0.003 250);
+  --muted: oklch(0.72 0.008 250);
 
-  /* Brand Seed: Optical Cobalt (hue 242, WCAG AA >5.8:1 with white text) + Xe Om Hi-Vis Lime + Shutter Vermilion */
+  /* Brand Seed: Optical Cobalt + Xe Om Hi-Vis Emerald + Shutter Vermilion (WCAG 2.2 AA >5.8:1) */
   --primary: oklch(0.50 0.16 242);
   --primary-hover: oklch(0.55 0.16 242);
   --primary-ink: oklch(1 0 0);
 
   --hivis: oklch(0.76 0.19 145);
-  --hivis-soft: oklch(0.24 0.06 145);
+  --hivis-soft: oklch(0.23 0.06 145);
   --hivis-ink: oklch(0.11 0.02 145);
 
-  --accent: oklch(0.52 0.21 25);
-  --accent-hover: oklch(0.57 0.21 25);
+  --accent: oklch(0.54 0.21 25);
+  --accent-hover: oklch(0.59 0.21 25);
   --accent-ink: oklch(1 0 0);
 
   --danger: oklch(0.68 0.20 25);
@@ -28,22 +31,28 @@
   --warning: oklch(0.79 0.16 82);
 
   --focus-ring: oklch(0.78 0.19 145);
+  --ambient-glow: radial-gradient(62% 48% at 72% 8%, oklch(0.32 0.09 148 / 0.22), transparent 68%),
+    radial-gradient(45% 40% at 15% 22%, oklch(0.30 0.08 242 / 0.16), transparent 72%);
+  --card-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
 }
 
 [data-theme="lightbox"] {
-  /* Pure Archival White Lightbox — zero beige/cream slop */
-  --bg: oklch(1 0 0);
-  --surface: oklch(0.96 0.003 242);
-  --surface-2: oklch(0.92 0.005 242);
-  --border: oklch(0.85 0.006 242);
-  --ink: oklch(0.14 0.008 242);
-  --muted: oklch(0.43 0.012 242);
+  /* Pure Archival Studio White Lightbox — gallery-airy, zero warm/cream slop */
+  --bg: oklch(0.985 0.002 250);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.945 0.004 250);
+  --bezel-bg: rgba(15, 23, 42, 0.032);
+  --bezel-ring: rgba(15, 23, 42, 0.08);
+  --inner-highlight: rgba(255, 255, 255, 0.95);
+  --border: oklch(0.865 0.006 250);
+  --ink: oklch(0.14 0.008 250);
+  --muted: oklch(0.43 0.012 250);
 
   --primary: oklch(0.47 0.16 242);
   --primary-hover: oklch(0.42 0.16 242);
   --primary-ink: oklch(1 0 0);
 
-  --hivis: oklch(0.46 0.16 148);
+  --hivis: oklch(0.45 0.16 148);
   --hivis-soft: oklch(0.94 0.04 148);
   --hivis-ink: oklch(1 0 0);
 
@@ -56,6 +65,9 @@
   --warning: oklch(0.62 0.16 75);
 
   --focus-ring: oklch(0.49 0.16 242);
+  --ambient-glow: radial-gradient(60% 45% at 75% 6%, oklch(0.84 0.08 148 / 0.24), transparent 70%),
+    radial-gradient(45% 40% at 15% 24%, oklch(0.84 0.06 242 / 0.16), transparent 72%);
+  --card-shadow: 0 22px 54px -22px rgba(15, 23, 42, 0.14);
 }
 
 /* Semantic Z-Index Layers — never arbitrary 9999 */
@@ -64,11 +76,13 @@
   --z-sticky: 20;
   --z-ringlight: 30;
   --z-flash: 40;
+  --z-grain: 45;
   --z-backdrop: 50;
   --z-modal: 60;
   --z-toast: 70;
 
-  --ease-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -78,6 +92,10 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 html,
@@ -106,13 +124,23 @@ body {
 
 .font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Fixed subtle optical film grain — GPU-safe, zero scroll repaint */
+.studio-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-grain);
+  opacity: 0.026;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* Accessible visible focus indicator across all controls (WCAG 2.2 AA 2.4.11) */
@@ -143,15 +171,56 @@ body {
   padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
-/* Crisp Studio Buttons — inside @layer components so Tailwind responsive utilities (hidden sm:inline-flex) always win cleanly */
+/* Tactile Agency-Grade Components inside @layer components so Tailwind utilities always win cleanly */
 @layer components {
+  /* Double-Bezel (Doppelrand) Machined Hardware Container */
+  .bezel-shell {
+    padding: 6px;
+    border-radius: 24px;
+    background-color: var(--bezel-bg);
+    box-shadow: 0 0 0 1px var(--bezel-ring), var(--card-shadow);
+  }
+  .bezel-core {
+    border-radius: 18px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 0 var(--inner-highlight);
+  }
+
+  .studio-panel {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: inset 0 1px 0 var(--inner-highlight);
+  }
+
+  /* Glossy photo-paper sheen overlay for 4-cut strip cards */
+  .photo-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+  .photo-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      125deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(255, 255, 255, 0.04) 28%,
+      transparent 48%,
+      rgba(255, 255, 255, 0.06) 100%
+    );
+  }
+
+  /* Tactile Studio Buttons with spring press & magnetic hover physics */
   .btn-studio {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
+    gap: 0.55rem;
     min-height: 44px;
-    padding: 0.625rem 1.125rem;
+    padding: 0.625rem 1.25rem;
     border-radius: 9999px;
     font-weight: 600;
     font-size: 0.9375rem;
@@ -160,8 +229,11 @@ body {
     cursor: pointer;
     user-select: none;
     white-space: nowrap;
-    transition: transform 160ms var(--ease-expo), background-color 160ms var(--ease-expo),
-      border-color 160ms var(--ease-expo), opacity 160ms var(--ease-expo);
+    transition: transform 280ms var(--ease-expo), background-color 220ms var(--ease-expo),
+      border-color 220ms var(--ease-expo), filter 220ms var(--ease-expo), opacity 200ms var(--ease-expo);
+  }
+  .btn-studio:hover:not(:disabled) {
+    transform: translateY(-1px);
   }
   .btn-studio:active:not(:disabled) {
     transform: scale(0.97);
@@ -171,9 +243,25 @@ body {
     cursor: not-allowed;
   }
 
+  /* Button-in-Button trailing icon circle */
+  .btn-icon-capsule {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 9999px;
+    background-color: rgba(0, 0, 0, 0.14);
+    transition: transform 320ms var(--ease-expo);
+  }
+  .group:hover .btn-icon-capsule {
+    transform: translateX(2px) scale(1.06);
+  }
+
   .btn-primary {
     background-color: var(--primary);
     color: var(--primary-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
   .btn-primary:hover:not(:disabled) {
     background-color: var(--primary-hover);
@@ -182,6 +270,7 @@ body {
   .btn-hivis {
     background-color: var(--hivis);
     color: var(--hivis-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
   }
   .btn-hivis:hover:not(:disabled) {
     filter: brightness(1.06);
@@ -190,6 +279,7 @@ body {
   .btn-shutter {
     background-color: var(--accent);
     color: var(--accent-ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
   .btn-shutter:hover:not(:disabled) {
     background-color: var(--accent-hover);
@@ -199,33 +289,74 @@ body {
     background-color: var(--surface);
     color: var(--ink);
     border-color: var(--border);
+    box-shadow: inset 0 1px 0 var(--inner-highlight);
   }
   .btn-ghost:hover:not(:disabled) {
     background-color: var(--surface-2);
-  }
-
-  /* Panel surface — crisp 12-16px optical radii, single hairline border, no wide ghost shadow */
-  .studio-panel {
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
+    border-color: color-mix(in oklch, var(--ink) 26%, var(--border));
   }
 }
 
-/* Shutter flash animation */
+/* Shutter flash xenon strobe */
 @keyframes kromaFlash {
   0% {
-    opacity: 0.95;
+    opacity: 0.96;
   }
   100% {
     opacity: 0;
   }
 }
 .animate-shutter-flash {
-  animation: kromaFlash 260ms var(--ease-expo) forwards;
+  animation: kromaFlash 280ms var(--ease-expo) forwards;
 }
 
-/* Strict reduced-motion support (mandatory WCAG & impeccable rule) */
+/* Infinite kinetic lookbook marquee (GPU transform-only) */
+@keyframes kromaMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+.animate-kroma-marquee {
+  display: flex;
+  width: max-content;
+  animation: kromaMarquee 32s linear infinite;
+}
+.animate-kroma-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Live studio indicator pulse */
+@keyframes kromaLiveDot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.55;
+  }
+}
+.animate-live-dot {
+  animation: kromaLiveDot 2s var(--ease-spring) infinite;
+}
+
+/* Photobooth physical developing chemical reveal */
+@keyframes kromaDevelop {
+  0% {
+    filter: blur(8px) brightness(1.25) saturate(0.4);
+  }
+  100% {
+    filter: blur(0px) brightness(1) saturate(1);
+  }
+}
+.animate-photo-develop {
+  animation: kromaDevelop 1.15s var(--ease-expo) forwards;
+}
+
+/* Strict reduced-motion support (mandatory WCAG & figma-implement-motion Rule 3) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -235,8 +366,15 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .animate-kroma-marquee {
+    animation: none !important;
+  }
   .animate-shutter-flash {
     animation: none !important;
     opacity: 0.25;
+  }
+  .animate-photo-develop {
+    animation: none !important;
+    filter: none !important;
   }
 }

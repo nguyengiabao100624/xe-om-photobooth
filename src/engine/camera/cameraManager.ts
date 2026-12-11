@@ -281,11 +281,43 @@ export class CameraManager {
   }
 }
 
+export const DEMO_PORTRAIT_URLS = [
+  './demo-shots/pose-1.webp',
+  './demo-shots/pose-2.webp',
+  './demo-shots/pose-3.webp',
+  './demo-shots/pose-4.webp',
+] as const;
+
+const demoPortraitCache: Array<HTMLImageElement | null> = [null, null, null, null];
+let demoPreloadPromise: Promise<void> | null = null;
+
+export function preloadDemoPortraits(): Promise<void> {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') {
+    return Promise.resolve();
+  }
+  if (demoPreloadPromise) return demoPreloadPromise;
+
+  demoPreloadPromise = Promise.all(
+    DEMO_PORTRAIT_URLS.map(
+      (url, idx) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => {
+            demoPortraitCache[idx] = img;
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = url;
+        }),
+    ),
+  ).then(() => undefined);
+
+  return demoPreloadPromise;
+}
+
 /**
- * Generates a realistic, high-craft synthetic studio portrait canvas for Demo Mode
- * (and cross-browser testing without physical webcam hardware).
- * Guarantees non-uniform pixels, distinct poses per frame/time, and legible orientation markers
- * so mirroring verification is mathematically provable!
+ * Renders a real studio-lit portrait frame for Studio Demo mode (or clean softbox fallback while loading).
  */
 export function drawDemoStudioFrame(
   ctx: CanvasRenderingContext2D,
@@ -294,105 +326,56 @@ export function drawDemoStudioFrame(
   timeMs: number,
   shotSeed = 0,
 ): void {
-  const t = timeMs * 0.001 + shotSeed * 1.7;
+  const t = timeMs * 0.001;
+  const idx = ((shotSeed % DEMO_PORTRAIT_URLS.length) + DEMO_PORTRAIT_URLS.length) % DEMO_PORTRAIT_URLS.length;
 
-  // Calibrated editorial studio cyclorama backdrop
-  const hueA = (225 + Math.sin(t * 0.4) * 28 + shotSeed * 35) % 360;
-  const hueB = (hueA + 42) % 360;
-  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-  bgGrad.addColorStop(0, `hsl(${hueA}, 34%, 22%)`);
-  bgGrad.addColorStop(0.55, `hsl(${hueB}, 28%, 34%)`);
-  bgGrad.addColorStop(1, `hsl(${(hueA + 180) % 360}, 22%, 18%)`);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, width, height);
+  if (!demoPreloadPromise && typeof window !== 'undefined') {
+    void preloadDemoPortraits();
+  }
 
-  // Soft studio rim-light orbs
-  const orbX = width * (0.28 + 0.14 * Math.sin(t * 0.9));
-  const orbY = height * (0.26 + 0.08 * Math.cos(t * 0.7));
-  const orbGrad = ctx.createRadialGradient(orbX, orbY, 8, orbX, orbY, width * 0.42);
-  orbGrad.addColorStop(0, 'rgba(255, 224, 198, 0.55)');
-  orbGrad.addColorStop(0.5, 'rgba(130, 185, 255, 0.22)');
-  orbGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = orbGrad;
-  ctx.fillRect(0, 0, width, height);
+  const photo = demoPortraitCache[idx];
+  if (photo && photo.complete && photo.naturalWidth > 0) {
+    const zoom = 1.035 + Math.sin(t * 0.85 + idx) * 0.012;
+    const srcAspect = photo.naturalWidth / photo.naturalHeight;
+    const dstAspect = width / Math.max(1, height);
+    let drawW = width * zoom;
+    let drawH = height * zoom;
+    if (srcAspect > dstAspect) {
+      drawH = height * zoom;
+      drawW = drawH * srcAspect;
+    } else {
+      drawW = width * zoom;
+      drawH = drawW / srcAspect;
+    }
+    const dx = (width - drawW) / 2 + Math.sin(t * 0.65 + idx * 1.4) * width * 0.009;
+    const dy = (height - drawH) / 2 + Math.cos(t * 0.55 + idx) * height * 0.007;
 
-  // Stylized studio portrait figure (animated gentle sway + pose variation per shotSeed)
-  const cx = width * 0.5 + Math.sin(t * 1.1) * width * 0.03;
-  const cy = height * 0.54 + Math.cos(t * 1.4) * height * 0.015;
-  const unit = Math.min(width, height);
+    ctx.save();
+    ctx.drawImage(photo, dx, dy, drawW, drawH);
+    ctx.restore();
+    return;
+  }
 
-  // Shoulders / studio jacket
-  ctx.save();
-  ctx.fillStyle = '#181a24';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy + unit * 0.34, unit * 0.32, unit * 0.25, 0, Math.PI, Math.PI * 2);
-  ctx.fill();
-
-  // Warm key-lit collar highlight
-  ctx.strokeStyle = 'rgba(255, 240, 225, 0.35)';
-  ctx.lineWidth = Math.max(2, unit * 0.008);
-  ctx.beginPath();
-  ctx.arc(cx, cy + unit * 0.18, unit * 0.14, 0.2 * Math.PI, 0.8 * Math.PI);
-  ctx.stroke();
-
-  // Head with studio skin tone gradient (for skin-smoothing & LUT verification!)
-  const faceGrad = ctx.createRadialGradient(
-    cx - unit * 0.04,
-    cy - unit * 0.1,
-    unit * 0.02,
-    cx,
-    cy - unit * 0.06,
-    unit * 0.18,
+  // Crisp neutral studio softbox fallback while portrait assets preload
+  const bg = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.42,
+    width * 0.06,
+    width * 0.5,
+    height * 0.5,
+    width * 0.78,
   );
-  faceGrad.addColorStop(0, '#ffe3cf');
-  faceGrad.addColorStop(0.65, '#f2c1a2');
-  faceGrad.addColorStop(1, '#c99375');
-  ctx.fillStyle = faceGrad;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy - unit * 0.06, unit * 0.135, unit * 0.165, 0, 0, Math.PI * 2);
-  ctx.fill();
+  bg.addColorStop(0, '#f4f4f6');
+  bg.addColorStop(0.65, '#dcdce2');
+  bg.addColorStop(1, '#b8b8c4');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
 
-  // Hair crown
-  ctx.fillStyle = '#1e1b22';
-  ctx.beginPath();
-  ctx.ellipse(cx, cy - unit * 0.16, unit * 0.145, unit * 0.1, 0, Math.PI, Math.PI * 2);
-  ctx.fill();
-
-  // Eyes + cheerful studio expression changing per shotSeed
-  ctx.fillStyle = '#18181b';
-  const eyeY = cy - unit * 0.075;
-  ctx.beginPath();
-  ctx.arc(cx - unit * 0.048, eyeY, unit * 0.013, 0, Math.PI * 2);
-  ctx.arc(cx + unit * 0.048, eyeY, unit * 0.013, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Cheek blush
-  ctx.fillStyle = 'rgba(244, 114, 134, 0.25)';
-  ctx.beginPath();
-  ctx.ellipse(cx - unit * 0.075, cy - unit * 0.035, unit * 0.026, unit * 0.015, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + unit * 0.075, cy - unit * 0.035, unit * 0.026, unit * 0.015, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Smile arc
-  ctx.strokeStyle = '#9f4a4a';
-  ctx.lineWidth = Math.max(2, unit * 0.008);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  const smileDepth = 0.02 + ((shotSeed % 3) * 0.012);
-  ctx.arc(cx, cy - unit * 0.02, unit * 0.042, 0.15 * Math.PI, (0.85 + smileDepth) * Math.PI);
-  ctx.stroke();
-
-  // Asymmetric left/right optical test target (proves mirror flip in pixel assertions!)
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
-  ctx.fillRect(width * 0.06, height * 0.08, unit * 0.06, unit * 0.06);
-  ctx.fillStyle = '#dc4c36';
-  ctx.beginPath();
-  ctx.arc(width * 0.92, height * 0.11, unit * 0.032, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Crisp studio badge text
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.font = `600 ${Math.max(12, Math.round(unit * 0.032))}px "JetBrains Mono", monospace`;
-  ctx.fillText(`STUDIO DEMO · TAKE #${shotSeed + 1}`, width * 0.06, height * 0.93);
-  ctx.restore();
+  const orbX = width * (0.5 + Math.cos(t * 0.8 + shotSeed) * 0.14);
+  const orbY = height * (0.36 + Math.sin(t * 0.7) * 0.08);
+  const orb = ctx.createRadialGradient(orbX, orbY, 8, orbX, orbY, width * 0.36);
+  orb.addColorStop(0, 'rgba(255, 255, 255, 0.75)');
+  orb.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = orb;
+  ctx.fillRect(0, 0, width, height);
 }

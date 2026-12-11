@@ -109,17 +109,24 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     expect(fileBuf[3]).toBe(0x47);
     expect(fileBuf.byteLength).toBeGreaterThan(10_000);
 
-    // Verify Sincere Creator Donate VietQR Card appears immediately after export!
+    // Verify Locked Official Creator MB Bank VietQR Card appears immediately after export (ZERO host edit button!)
     await expect(page.getByTestId('donate-qr-card')).toBeVisible();
+    await expect(page.getByTestId('donate-host-config-btn')).toHaveCount(0);
+    await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
+    await expect(page.getByTestId('locked-bank-details')).toContainText('0986002210');
+    await expect(page.getByTestId('locked-bank-details')).toContainText('NGUYEN GIA BAO');
+
+    // Test dynamic VietQR amount updates locked strictly to MB Bank 0986002210 (50,000 -> custom 75,000 -> back to Official QR)
+    await page.getByTestId('tip-tier-50000').click();
     await expect(page.getByTestId('vietqr-canvas')).toBeVisible();
     expect(await isCanvasUniformOrBlank(page, '[data-testid="vietqr-canvas"]')).toBe(false);
-
-    // Test dynamic VietQR amount updates (50,000 -> custom 75,000)
-    await page.getByTestId('tip-tier-50000').click();
-    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /540550000/);
+    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /0986002210.*540550000/);
 
     await page.getByTestId('tip-custom-amount-input').fill('75000');
-    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /540575000/);
+    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /0986002210.*540575000/);
+
+    await page.getByTestId('tip-tier-0').click();
+    await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
 
     // Verify Copy Account button works without crashing
     await page.getByTestId('copy-bank-account-btn').click();
@@ -238,6 +245,8 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     await page.getByTestId('quick-export-png-btn').click();
     await expect(page.getByTestId('export-done-modal')).toBeVisible();
     await expect(page.getByTestId('donate-qr-card')).toBeVisible();
+    await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
+    await page.getByTestId('tip-tier-25000').click();
     expect(await isCanvasUniformOrBlank(page, '[data-testid="vietqr-canvas"]')).toBe(false);
 
     await context.setOffline(false);

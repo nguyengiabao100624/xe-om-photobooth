@@ -311,18 +311,17 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
 
     async initApp() {
       syncDocumentThemeAndLang(get().booth.config);
-      const [sessions, checkins, draft, donate, status] = await Promise.all([
+      const [sessions, checkins, draft, status] = await Promise.all([
         darkroomVault.listSessions(),
         darkroomVault.listCheckInLogs(),
         darkroomVault.loadDraft(),
-        darkroomVault.loadDonateProfile(),
         darkroomVault.getStorageStatus(),
       ]);
       set({
         savedSessions: sessions,
         checkInLogs: checkins,
         hasRestorableDraft: Boolean(draft && draft.capturedPool.length > 0),
-        donateProfile: donate ?? getDefaultDonateProfile(),
+        donateProfile: getDefaultDonateProfile(),
         storageStatus: status,
       });
 

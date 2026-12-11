@@ -1,4 +1,5 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { MotionConfig } from 'motion/react';
 import { WarningCircle, X } from '@phosphor-icons/react';
 import { useBoothStore } from '@/store/useBoothStore';
 import { DarkroomTimelineDrawer } from '@/ui/components/DarkroomTimelineDrawer';
@@ -56,6 +57,8 @@ function BoothShell() {
   const toastMessage = useBoothStore((s) => s.toastMessage);
   const supportModalOpen = useBoothStore((s) => s.supportModalOpen);
   const setSupportModalOpen = useBoothStore((s) => s.setSupportModalOpen);
+  const timelineOpen = useBoothStore((s) => s.timelineOpen);
+  const decalModalOpen = useBoothStore((s) => s.decalModalOpen);
   const dispatch = useBoothStore((s) => s.dispatch);
   const initApp = useBoothStore((s) => s.initApp);
 
@@ -73,14 +76,25 @@ function BoothShell() {
   const showStudio =
     phase === 'studio_edit' || phase === 'exporting' || phase === 'export_done';
 
-  return (
-    <div className="flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip">
-      <TopNav />
+  const hasOpenModal =
+    phase === 'export_done' || timelineOpen || decalModalOpen || supportModalOpen;
 
-      {phase === 'landing' && <LandingPage />}
-      {showBooth && <CaptureBoothView />}
-      {phase === 'select_shots' && <SelectShotsView />}
-      {showStudio && <StudioEditorView />}
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-clip">
+        <div className="studio-grain" aria-hidden="true" />
+        <div
+          aria-hidden={hasOpenModal || undefined}
+          inert={hasOpenModal}
+          className="flex min-h-[100dvh] w-full flex-col"
+        >
+          <TopNav />
+
+          {phase === 'landing' && <LandingPage />}
+          {showBooth && <CaptureBoothView />}
+          {phase === 'select_shots' && <SelectShotsView />}
+          {showStudio && <StudioEditorView />}
+        </div>
 
       {/* Modals & Drawers */}
       <ExportDoneModal />
@@ -136,7 +150,7 @@ function BoothShell() {
           role="status"
           aria-live="polite"
           data-testid="studio-toast"
-          className="fixed bottom-4 left-1/2 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold shadow-md"
+          className="fixed bottom-4 left-1/2 flex w-max max-w-[90vw] -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold shadow-lg"
           style={{
             zIndex: 'var(--z-toast)',
             backgroundColor: 'var(--hivis)',
@@ -146,7 +160,8 @@ function BoothShell() {
           <span>{toastMessage}</span>
         </div>
       )}
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
 

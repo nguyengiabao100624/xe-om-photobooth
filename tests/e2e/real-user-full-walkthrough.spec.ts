@@ -3,7 +3,7 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-const AUDIT_DIR = path.resolve(process.cwd(), 'test-results', 'visual-audit-v2');
+const AUDIT_DIR = path.resolve(process.cwd(), 'test-results', 'visual-audit-v3');
 
 async function getCanvasSignature(page: Page, selector: string): Promise<string> {
   return page.evaluate((sel) => {
@@ -117,9 +117,12 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // 5. Mobile Booth with Ring Light + Check-In active + Shutter Flash checkbox ONLY in Light panel!
+    // 5. Mobile Booth with Live AR Face Prop (5* Helmet) + Ring Light + Check-In active!
     await page.getByTestId('hero-start-checkin').click();
     await enterDemoBooth(page);
+    await page.getByTestId('booth-ar-prop-helmet').click();
+    await expect(page.getByTestId('ar-status-pill')).toBeVisible();
+    await page.waitForTimeout(350);
     await page.getByRole('tab', { name: /Đèn mặt|Ring Light/i }).click();
     await expect(page.getByTestId('toggle-shutter-flash')).toBeVisible();
     expect(await page.getByTestId('toggle-shutter-flash').count()).toBe(1);
@@ -366,13 +369,15 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     }
     expect(totalStickersSeen).toBe(42);
 
-    // Add real photobooth props & badges onto the strip!
+    // Add real photobooth props, test AI Auto-Fit Face Prop & direct On-Canvas Transform Gizmo!
+    await page.getByTestId('ai-autofit-prop-sunglasses').click();
+    await page.waitForTimeout(500);
     await page.getByTestId('sticker-cat-props').click();
     await page.getByTestId('add-sticker-prop-helmet').click();
     await page.getByTestId('add-sticker-prop-coffee').click();
-    await page.getByTestId('add-sticker-prop-sunglasses').click();
     await page.getByTestId('add-text-input').fill('Tan ca 5★ Sài Gòn ✨');
     await page.getByTestId('add-text-btn').click();
+    await expect(page.getByTestId('on-canvas-transform-gizmo')).toBeVisible();
     await page.waitForTimeout(250);
 
     // Check WCAG AA on Decor Tab in BOTH Darkroom AND Lightbox (verifies our --danger delete button fix!)
@@ -405,14 +410,21 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await expect(page.getByTestId('export-done-modal')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('donate-qr-card')).toBeVisible();
 
-    // Test Host Bank Config button (verify opens, updates account, updates VietQR payload!)
-    await page.getByTestId('donate-host-config-btn').scrollIntoViewIfNeeded();
-    await page.getByTestId('donate-host-config-btn').click();
-    await page.getByRole('button', { name: /Lưu thông tin STK|Save/i }).click();
+    // Verify Locked Official MB Bank QR (0986002210 / NGUYEN GIA BAO) — ZERO public host-edit button!
+    await expect(page.getByTestId('donate-host-config-btn')).toHaveCount(0);
+    await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
+    await expect(page.getByTestId('locked-bank-details')).toContainText('0986002210');
 
-    // Scroll VietQR card squarely into view on Mobile 390x844 and capture screenshot #14!
+    // First capture the exact top-of-modal Photobooth Print-Out Dispenser view (after spring drop settles)!
+    await page.waitForTimeout(550);
+    await page.screenshot({
+      path: path.join(AUDIT_DIR, '14b-export-print-dispenser-mobile.png'),
+      fullPage: false,
+    });
+
+    // Then scroll VietQR card squarely into view on Mobile 390x844 and capture screenshot #14!
     await page.getByTestId('donate-qr-card').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(350);
     await checkWcagAA(page, 'Export + VietQR Donate Modal (Mobile 390)');
     await assertNoOverflow(page, 'Export + VietQR Mobile 390');
     await page.screenshot({
@@ -421,7 +433,7 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     });
     await page.getByRole('button', { name: 'Close' }).click();
 
-    // === TIMELINE DRAWER (15) & DRIVER BACK-DECAL MODAL (16) on Desktop 1440x900 ===
+    // === TIMELINE DRAWER (15) & 5-TEMPLATE DRIVER BACK-DECAL MODAL (16) on Desktop 1440x900 ===
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId('open-timeline-btn').click();
     await expect(page.getByTestId('timeline-drawer')).toBeVisible();
@@ -436,7 +448,11 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await page.getByTestId('open-decal-btn').click();
     await expect(page.getByTestId('driver-decal-modal')).toBeVisible();
     await expect(page.getByTestId('decal-preview-img')).toBeVisible({ timeout: 10_000 });
-    await page.waitForTimeout(250);
+    // Cycle across all 5 Pro Decal Templates
+    for (const tpl of ['gold-racing', 'saigon-poster', 'night-cyan', 'minimal-white', 'hivis-street'] as const) {
+      await page.getByTestId(`decal-tpl-${tpl}`).click();
+    }
+    await page.waitForTimeout(350);
     await checkWcagAA(page, 'Driver Back-Decal Modal');
     await page.screenshot({
       path: path.join(AUDIT_DIR, '16-driver-back-decal-modal.png'),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight } from '@phosphor-icons/react';
+import { motion } from 'motion/react';
+import { ArrowUpRight, Sparkle } from '@phosphor-icons/react';
 import { DEFAULT_CHECKIN } from '@/core/checkin/checkinDomain';
 import { DEFAULT_FILTER, DEFAULT_FRAME } from '@/core/fsm/boothMachine';
 import type {
@@ -9,7 +10,11 @@ import type {
   FrameStyleId,
   Locale,
 } from '@/core/types';
-import { drawDemoStudioFrame } from '@/engine/camera/cameraManager';
+import {
+  DEMO_PORTRAIT_URLS,
+  drawDemoStudioFrame,
+  preloadDemoPortraits,
+} from '@/engine/camera/cameraManager';
 import { composeStripCanvas } from '@/engine/compositor/stripCompositor';
 
 interface ShowcasePreset {
@@ -23,6 +28,7 @@ interface ShowcasePreset {
   checkInEnabled: boolean;
   checkInStatus: CheckInStatusId;
   caption: string;
+  tiltDeg: number;
 }
 
 const SHOWCASE_PRESETS: readonly ShowcasePreset[] = [
@@ -30,67 +36,72 @@ const SHOWCASE_PRESETS: readonly ShowcasePreset[] = [
     id: 'xeom',
     titleVi: 'Xe Ôm Phản Quang',
     titleEn: 'Xe Ôm Hi-Vis',
-    tagVi: 'Cuốc xe 5★ · Chấm công',
-    tagEn: '5★ Ride · Check-In',
+    tagVi: 'Cuốc xe 5★ · Mộc Chấm Công',
+    tagEn: '5★ Ride · Check-In Stamp',
     filter: 'life4cut-vivid',
     frame: 'xeom-hivis',
     checkInEnabled: true,
     checkInStatus: 'on-ride',
     caption: 'XE ÔM PTB · SAIGON',
+    tiltDeg: -5,
   },
   {
     id: 'timecard',
-    titleVi: 'Thẻ Chấm Công Tan Ca',
-    titleEn: 'Clock-Out Time-Card',
-    tagVi: 'Mộc đỏ + Barcode',
-    tagEn: 'Ink Stamp + Barcode',
+    titleVi: 'Hóa Đơn Tan Ca',
+    titleEn: 'Clock-Out Receipt',
+    tagVi: 'Tờ nhiệt Barcode · Giờ thực',
+    tagEn: 'Thermal Barcode · Live Time',
     filter: 'photomatic-editorial',
-    frame: 'timecard-paper',
+    frame: 'xeom-be-yellow',
     checkInEnabled: true,
     checkInStatus: 'clock-out',
     caption: 'SHIFT #08 · OFF DUTY',
+    tiltDeg: -1.5,
   },
   {
     id: 'haru',
     titleVi: 'Harufilm Trong Trẻo',
     titleEn: 'Harufilm Dreamy',
-    tagVi: 'Pastel mềm mịn da',
-    tagEn: 'Soft Pastel Glow',
+    tagVi: 'Pastel Hàn Quốc · Mịn da',
+    tagEn: 'K-Pastel · Soft Skin Glow',
     filter: 'harufilm-dreamy',
-    frame: 'haru-sky',
+    frame: 'cherry-soda',
     checkInEnabled: false,
     checkInStatus: 'going-out',
     caption: 'HARU MOMENT',
+    tiltDeg: 2.5,
   },
   {
     id: 'photoism',
     titleVi: 'Photoism Đen Trắng',
     titleEn: 'Photoism Noir',
-    tagVi: 'Tương phản điện ảnh',
-    tagEn: 'Cinema Monochrome',
+    tagVi: 'Cuộn phim 35mm · Điện ảnh',
+    tagEn: '35mm Film · Cinema Noir',
     filter: 'photoism-bw',
-    frame: 'obsidian-noir',
+    frame: 'film-perforation',
     checkInEnabled: false,
     checkInStatus: 'clock-in',
     caption: 'MONO STUDIO',
+    tiltDeg: 6,
   },
 ];
 
-function createSamplePool(): CapturedPhoto[] {
+async function createRealPortraitPool(): Promise<CapturedPhoto[]> {
+  await preloadDemoPortraits();
   const photos: CapturedPhoto[] = [];
   const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 360;
+  canvas.width = 560;
+  canvas.height = 420;
   const ctx = canvas.getContext('2d');
   if (!ctx) return [];
 
-  for (let i = 0; i < 4; i++) {
-    drawDemoStudioFrame(ctx, 480, 360, 1200 + i * 2400, i);
+  for (let i = 0; i < DEMO_PORTRAIT_URLS.length; i++) {
+    drawDemoStudioFrame(ctx, 560, 420, 1200 + i * 2400, i);
     photos.push({
       id: `sample-${i}`,
-      dataUrl: canvas.toDataURL('image/jpeg', 0.85),
-      width: 480,
-      height: 360,
+      dataUrl: canvas.toDataURL('image/jpeg', 0.88),
+      width: 560,
+      height: 420,
       capturedAt: new Date(2026, 11, 12, 8 + i * 3, 30, 15).getTime(),
       mirrored: false,
       source: 'demo',
@@ -118,10 +129,11 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
 
   useEffect(() => {
     let cancelled = false;
-    const pool = createSamplePool();
-    if (pool.length === 0) return;
 
     void (async () => {
+      const pool = await createRealPortraitPool();
+      if (cancelled || pool.length === 0) return;
+
       const rendered: Record<string, string> = {};
       for (const p of SHOWCASE_PRESETS) {
         if (cancelled) return;
@@ -129,7 +141,7 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
           const canvas = await composeStripCanvas({
             capturedPool: pool,
             locale,
-            scale: 0.42,
+            scale: 0.48,
             studio: {
               layoutId: 'strip-1x4',
               selectedSlotIds: pool.map((x) => x.id),
@@ -146,7 +158,7 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
                 stampStyle: p.id === 'timecard' ? 'thermal-receipt' : 'ink-stamp',
                 personName: 'Minh Anh',
                 locationTag: 'Quận 1, TP.HCM',
-                energyPct: 92,
+                energyPct: 94,
               },
               overlays:
                 p.id === 'xeom'
@@ -156,9 +168,9 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
                         kind: 'sticker',
                         stickerId: 'prop-helmet',
                         xPct: 0.82,
-                        yPct: 0.14,
+                        yPct: 0.13,
                         scale: 0.72,
-                        rotationDeg: 12,
+                        rotationDeg: 10,
                         opacity: 1,
                         zIndex: 1,
                       },
@@ -171,7 +183,7 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
                           stickerId: 'prop-ribbon',
                           xPct: 0.82,
                           yPct: 0.12,
-                          scale: 0.75,
+                          scale: 0.78,
                           rotationDeg: -10,
                           opacity: 1,
                           zIndex: 1,
@@ -181,7 +193,7 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
               mirrorExportMode: 'mirror-as-preview',
             },
           });
-          rendered[p.id] = canvas.toDataURL('image/jpeg', 0.86);
+          rendered[p.id] = canvas.toDataURL('image/jpeg', 0.88);
           canvas.width = 0;
           canvas.height = 0;
         } catch {
@@ -199,34 +211,52 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
   const active = SHOWCASE_PRESETS[activeIdx]!;
 
   return (
-    <div className="flex w-full flex-col items-center gap-4">
-      {/* Real rendered strip fan — tactile physical booth prints */}
-      <div className="relative flex min-h-[340px] w-full items-center justify-center sm:min-h-[420px]">
-        <div className="flex items-end justify-center gap-3 sm:gap-4">
+    <div className="relative flex w-full flex-col items-center gap-5">
+      {/* Subtle studio softbox halo behind physical prints */}
+      <div
+        className="pointer-events-none absolute -inset-x-4 top-6 h-[320px] rounded-full opacity-55 blur-3xl sm:h-[400px]"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 45%, color-mix(in oklch, var(--hivis) 26%, transparent), transparent 68%)',
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Interactive 3D-Tilted Physical 4-Cut Strip Fan */}
+      <div className="relative flex min-h-[360px] w-full items-center justify-center sm:min-h-[450px]">
+        <div className="flex items-end justify-center gap-2 sm:gap-3.5">
           {SHOWCASE_PRESETS.map((preset, idx) => {
             const isSelected = idx === activeIdx;
             const imgUrl = stripUrls[preset.id];
             return (
-              <button
+              <motion.button
                 key={preset.id}
                 type="button"
                 onClick={() => setActiveIdx(idx)}
                 aria-pressed={isSelected}
                 aria-label={locale === 'vi' ? preset.titleVi : preset.titleEn}
-                className="group relative flex flex-col items-center rounded-xl transition-transform duration-300 focus-visible:z-10"
-                style={{
-                  transform: isSelected ? 'translateY(-8px) scale(1.04)' : 'translateY(8px) scale(0.92)',
-                  opacity: isSelected ? 1 : 0.72,
-                  zIndex: isSelected ? 4 : 1,
+                initial={{ opacity: 0, y: 28, rotate: preset.tiltDeg }}
+                animate={{
+                  opacity: isSelected ? 1 : 0.78,
+                  y: isSelected ? -14 : 10,
+                  scale: isSelected ? 1.05 : 0.93,
+                  rotate: isSelected ? 0 : preset.tiltDeg,
                 }}
+                whileHover={{ y: isSelected ? -18 : -2, scale: isSelected ? 1.06 : 0.97, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+                className="group relative flex flex-col items-center rounded-2xl focus-visible:z-20"
+                style={{ zIndex: isSelected ? 10 : 2 + idx }}
               >
                 <div
-                  className="overflow-hidden rounded-lg border"
+                  className="photo-sheen overflow-hidden rounded-xl border-2 transition-colors duration-300"
                   style={{
-                    width: isSelected ? 'clamp(112px, 30vw, 152px)' : 'clamp(64px, 16vw, 108px)',
+                    width: isSelected ? 'clamp(118px, 31vw, 168px)' : 'clamp(62px, 16vw, 108px)',
                     aspectRatio: '1 / 3',
                     borderColor: isSelected ? 'var(--hivis)' : 'var(--border)',
                     backgroundColor: 'var(--surface)',
+                    boxShadow: isSelected
+                      ? '0 28px 60px -16px rgba(0, 0, 0, 0.65)'
+                      : '0 16px 34px -14px rgba(0, 0, 0, 0.45)',
                   }}
                 >
                   {imgUrl ? (
@@ -236,46 +266,56 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center">
-                      <span className="font-mono-tabular text-[10px]" style={{ color: 'var(--muted)' }}>
-                        4-CUT
-                      </span>
+                    <div className="flex h-full w-full flex-col justify-between p-2">
+                      {[0, 1, 2, 3].map((k) => (
+                        <div
+                          key={k}
+                          className="h-[20%] w-full animate-pulse rounded"
+                          style={{ backgroundColor: 'var(--surface-2)' }}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </div>
       </div>
 
-      {/* Selected strip action bar */}
-      <div
-        className="studio-panel flex w-full max-w-md flex-wrap items-center justify-between gap-3 px-4 py-3"
-      >
-        <div className="min-w-0">
-          <p className="truncate text-sm font-bold">
-            {locale === 'vi' ? active.titleVi : active.titleEn}
-          </p>
-          <p className="truncate text-xs" style={{ color: 'var(--muted)' }}>
-            {locale === 'vi' ? active.tagVi : active.tagEn}
-          </p>
+      {/* Double-Bezel Active Strip Dock with Button-in-Button CTA */}
+      <div className="bezel-shell w-full max-w-md">
+        <div className="bezel-core flex items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <Sparkle size={13} weight="fill" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+              <p className="truncate text-sm font-bold">
+                {locale === 'vi' ? active.titleVi : active.titleEn}
+              </p>
+            </div>
+            <p className="truncate text-xs" style={{ color: 'var(--muted)' }}>
+              {locale === 'vi' ? active.tagVi : active.tagEn}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="showcase-try-preset"
+            onClick={() =>
+              onSelectPreset({
+                filter: active.filter,
+                frame: active.frame,
+                checkInStatus: active.checkInStatus,
+                enableCheckIn: active.checkInEnabled,
+              })
+            }
+            className="btn-studio btn-primary group shrink-0 !min-h-[40px] !py-1 !pl-4 !pr-1.5 !text-xs"
+          >
+            <span>{locale === 'vi' ? 'Chụp mẫu này' : 'Shoot this look'}</span>
+            <span className="btn-icon-capsule !h-7 !w-7">
+              <ArrowUpRight size={14} weight="bold" aria-hidden="true" />
+            </span>
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() =>
-            onSelectPreset({
-              filter: active.filter,
-              frame: active.frame,
-              checkInStatus: active.checkInStatus,
-              enableCheckIn: active.checkInEnabled,
-            })
-          }
-          className="btn-studio btn-primary !min-h-[38px] !px-3.5 !text-xs"
-        >
-          <span>{locale === 'vi' ? 'Chụp mẫu này' : 'Use look'}</span>
-          <ArrowUpRight size={15} weight="bold" aria-hidden="true" />
-        </button>
       </div>
     </div>
   );

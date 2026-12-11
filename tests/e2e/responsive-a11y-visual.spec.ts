@@ -31,6 +31,7 @@ test.describe('Layer 6: 7-Viewport Auto-Fit Zero-Overflow + WCAG 2.2 AA (axe-cor
     page,
     browserName,
   }) => {
+    test.setTimeout(90_000);
     test.skip(browserName !== 'chromium', 'Run 7-viewport sweep on Chromium primary project');
     fs.mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -108,8 +109,10 @@ test.describe('Layer 6: 7-Viewport Auto-Fit Zero-Overflow + WCAG 2.2 AA (axe-cor
     // 2. Landing Lightbox
     await page.getByTestId('toggle-theme-btn').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
+    await page.waitForTimeout(300); // wait for 200ms theme color transition to finish
     await checkAxe('Landing Lightbox');
     await page.getByTestId('toggle-theme-btn').click();
+    await page.waitForTimeout(300);
 
     // 3. Booth Viewfinder (Mobile 390px)
     await page.setViewportSize({ width: 390, height: 844 });

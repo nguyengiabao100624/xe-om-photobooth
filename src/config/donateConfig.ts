@@ -1,13 +1,13 @@
 export interface DonateBankProfile {
-  /** 6-digit Napas BIN code (e.g. 970422 MB Bank, 970436 Vietcombank, 970407 Techcombank, 970416 ACB) */
-  bankBin: string;
-  bankShortName: string;
-  bankFullName: string;
-  accountNumber: string;
-  accountHolder: string;
-  defaultTransferNote: string;
-  /** Optional custom QR image URL (data URL or local asset) if host prefers uploading a static bank QR */
-  customQrImageUrl?: string | null;
+  /** 6-digit Napas BIN code (970422 = MB Bank) */
+  readonly bankBin: string;
+  readonly bankShortName: string;
+  readonly bankFullName: string;
+  readonly accountNumber: string;
+  readonly accountHolder: string;
+  readonly defaultTransferNote: string;
+  /** Official cropped static MB Bank VietQR image bundled locally in public/ */
+  readonly officialQrImageUrl: string;
 }
 
 export interface VietBankOption {
@@ -74,18 +74,18 @@ export const TIP_PRESET_TIERS: readonly TipPresetTier[] = [
 ];
 
 /**
- * Default creator donate profile (override easily via .env VITE_DONATE_* or in-app Host Setup).
- * Uses safe sample placeholder digits until the site owner puts their own real bank account.
+ * Permanently locked official creator VietQR profile (immutable at runtime — visitors cannot alter it).
  */
+export const LOCKED_DONATE_PROFILE: DonateBankProfile = Object.freeze({
+  bankBin: '970422',
+  bankShortName: 'MB Bank',
+  bankFullName: 'Ngân hàng TMCP Quân Đội (MB)',
+  accountNumber: '0986002210',
+  accountHolder: 'NGUYEN GIA BAO',
+  defaultTransferNote: 'UNG HO XE OM PTB',
+  officialQrImageUrl: './vietqr-mb-nguyengiabao.png',
+});
+
 export function getDefaultDonateProfile(): DonateBankProfile {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-  return {
-    bankBin: env.VITE_DONATE_BANK_BIN?.trim() || '970422',
-    bankShortName: env.VITE_DONATE_BANK_SHORT?.trim() || 'MB Bank',
-    bankFullName: env.VITE_DONATE_BANK_FULL?.trim() || 'Ngân hàng TMCP Quân Đội (MB)',
-    accountNumber: env.VITE_DONATE_ACCOUNT_NUMBER?.trim() || '098765432100',
-    accountHolder: env.VITE_DONATE_ACCOUNT_HOLDER?.trim() || 'NGUYEN GIA BAO',
-    defaultTransferNote: env.VITE_DONATE_NOTE?.trim() || 'UNG HO KROMA BOOTH',
-    customQrImageUrl: null,
-  };
+  return LOCKED_DONATE_PROFILE;
 }

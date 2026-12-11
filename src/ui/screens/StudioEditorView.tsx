@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
@@ -6,6 +7,7 @@ import {
   Camera,
   Check,
   Clock,
+  CopySimple,
   Crop,
   DownloadSimple,
   Eraser,
@@ -13,9 +15,11 @@ import {
   FloppyDisk,
   FrameCorners,
   Image as ImageIcon,
+  MagicWand,
   PaintBrush,
   Palette,
   Printer,
+  Shuffle,
   Sticker,
   TextAlignCenter,
   TextAlignLeft,
@@ -30,7 +34,12 @@ import {
   CHECKIN_STATUS_CATALOG,
 } from '@/core/checkin/checkinDomain';
 import { DEFAULT_FILTER } from '@/core/fsm/boothMachine';
-import { ALL_LAYOUT_IDS, LAYOUT_CATALOG } from '@/core/layouts/layoutSolver';
+import {
+  ALL_LAYOUT_IDS,
+  computeCoverCrop,
+  LAYOUT_CATALOG,
+  solveLayoutGeometry,
+} from '@/core/layouts/layoutSolver';
 import {
   addOverlay,
   appendBrushPoint,
@@ -45,10 +54,17 @@ import type {
   BrushStroke,
   CheckInStampStyle,
   ExportFormat,
-  FrameConfig,
+  FilterPresetId,
+  FrameStyleId,
   StickerOverlay,
   TextOverlay,
 } from '@/core/types';
+import {
+  AR_FACE_PROPS,
+  faceArEngine,
+  resolvePropPlacementForFace,
+  type ArFacePropId,
+} from '@/engine/ar/faceArEngine';
 import {
   ALL_FRAME_IDS,
   CUSTOM_FRAME_SWATCHES,
@@ -61,27 +77,29 @@ import { composeStripCanvas } from '@/engine/compositor/stripCompositor';
 import { decodeUploadedImageSafe } from '@/engine/upload/imageDecoder';
 import {
   ALL_FILTER_IDS,
+  buildPreviewCssFilter,
   FILTER_PRESETS,
   type FilterCategory,
 } from '@/engine/webgl/filterPresets';
 import { COPY } from '@/i18n/strings';
 import { useBoothStore } from '@/store/useBoothStore';
+import { MiniFrameThumb } from '@/ui/components/MiniFrameThumb';
 import { StickerThumb } from '@/ui/components/StickerThumb';
 
 type StudioTab = 'frame' | 'checkin' | 'color' | 'decor' | 'export';
 
-const BRUSH_COLORS = ['#ffffff', '#09090b', '#22c55e', '#dc4c36', '#2563eb', '#f59e0b', '#ec4899'];
-const TEXT_COLORS = ['#ffffff', '#111113', '#22c55e', '#dc4c36', '#2563eb', '#fbbf24', '#f472b6'];
+const BRUSH_COLORS = ['#ffffff', '#18181b', '#22c55e', '#ef4444', '#3b82f6', '#facc15', '#ec4899'];
+const TEXT_COLORS = ['#ffffff', '#111827', '#22c55e', '#ef4444', '#2563eb', '#facc15', '#f472b6'];
 
 const FRAME_CATEGORIES: Array<{ id: FrameCategory; vi: string; en: string }> = [
   { id: 'xeom', vi: 'Xe Ôm', en: 'Street Ride' },
-  { id: 'checkin', vi: 'Chấm công', en: 'Time-Card' },
-  { id: 'korean', vi: 'Hàn Quốc', en: 'K-Studio' },
+  { id: 'checkin', vi: 'Chấm công', en: 'Check-In' },
+  { id: 'korean', vi: 'Hàn Quốc', en: 'K-4Cut' },
   { id: 'retro', vi: 'Retro / Phim', en: 'Retro & Film' },
 ];
 
 const FILTER_CATEGORIES: Array<{ id: FilterCategory; vi: string; en: string }> = [
-  { id: 'korean', vi: 'Hàn Quốc', en: 'Korean' },
+  { id: 'korean', vi: 'Hàn Quốc', en: 'K-Beauty' },
   { id: 'film', vi: 'Phim 35mm', en: '35mm Film' },
   { id: 'street', vi: 'Đường phố', en: 'Street' },
   { id: 'mono', vi: 'Đen trắng', en: 'Mono' },
@@ -93,53 +111,66 @@ const STICKER_CATEGORIES: Array<{ id: StickerCategory; vi: string; en: string }>
   { id: 'xeom', vi: 'Xe Ôm', en: 'Xe Ôm' },
   { id: 'checkin', vi: 'Chấm công', en: 'Check-In' },
   { id: 'y2k', vi: 'Y2K Cute', en: 'Y2K Cute' },
-  { id: 'studio', vi: 'Phim', en: 'Studio' },
+  { id: 'studio', vi: 'Phim', en: 'Film' },
 ];
 
-const DATE_FORMATS: FrameConfig['dateStampFormat'][] = [
+const DATE_FORMATS: Array<'YYYY.MM.DD' | 'DD/MM/YYYY' | 'YY.MM.DD HH:mm'> = [
   'YYYY.MM.DD',
   'DD/MM/YYYY',
   'YY.MM.DD HH:mm',
 ];
 
-const EXPORT_ITEMS: Array<{
+const MAGIC_COMBOS: Array<{ frame: FrameStyleId; filter: FilterPresetId }> = [
+  { frame: 'xeom-hivis', filter: 'life4cut-vivid' },
+  { frame: 'xeom-be-yellow', filter: 'sunset-saigon' },
+  { frame: 'cherry-soda', filter: 'harufilm-dreamy' },
+  { frame: 'film-perforation', filter: 'kodak-warm' },
+  { frame: 'obsidian-noir', filter: 'photoism-bw' },
+  { frame: 'y2k-silver', filter: 'y2k-chrome' },
+  { frame: 'checkered-retro', filter: 'cinestill-800t' },
+  { frame: 'matcha-latte', filter: 'fuji-pro400h' },
+];
+
+interface ExportCardMeta {
   format: ExportFormat;
   labelVi: string;
   labelEn: string;
   subVi: string;
   subEn: string;
   kind: 'image' | 'print' | 'motion';
-}> = [
+}
+
+const EXPORT_ITEMS: readonly ExportCardMeta[] = [
   {
     format: 'png-300dpi',
     labelVi: 'Ảnh gốc PNG 300 DPI',
-    labelEn: 'Lossless PNG (300 DPI)',
+    labelEn: 'Original 300-DPI PNG',
     subVi: 'Nét căng không nén · chuẩn lưu giữ',
-    subEn: 'Sharp lossless studio master',
+    subEn: 'Lossless studio master print',
     kind: 'image',
   },
   {
     format: 'story-9x16-png',
     labelVi: 'Card Story 9:16 (IG / TikTok)',
-    labelEn: '9:16 Story Card',
+    labelEn: '9:16 Story Card (IG / TikTok)',
     subVi: 'Nền studio sẵn sàng đăng Story',
-    subEn: 'Framed 1080×1920 social ready',
+    subEn: 'Framed 1080×1920 vertical story',
     kind: 'image',
   },
   {
     format: 'print-4x6-pdf',
-    labelVi: 'Bản in 4×6 inch (PDF)',
-    labelEn: '4×6" Print Sheet (PDF)',
+    labelVi: 'Bản In 4×6 Inch (PDF)',
+    labelEn: '4×6 Inch Print Sheet (PDF)',
     subVi: 'Ghép sẵn 2 dải có đường cắt in tại nhà',
-    subEn: '2-up home print layout with cut guide',
+    subEn: 'Home/kiosk 2-up print PDF with cut line',
     kind: 'print',
   },
   {
     format: 'print-4x6-png',
-    labelVi: 'Bản in 4×6 inch (PNG)',
-    labelEn: '4×6" Print Sheet (PNG)',
+    labelVi: 'Bản In 4×6 Inch (PNG)',
+    labelEn: '4×6 Inch Print Sheet (PNG)',
     subVi: 'Đem ra tiệm ảnh in ngay khổ 10×15cm',
-    subEn: 'Ready for 10×15cm photo lab print',
+    subEn: '1200×1800 lab-ready 4×6 photo sheet',
     kind: 'print',
   },
   {
@@ -147,34 +178,44 @@ const EXPORT_ITEMS: Array<{
     labelVi: 'Ảnh động Boomerang GIF',
     labelEn: 'Animated Boomerang GIF',
     subVi: 'Ghép chuyển động mượt chạy Web Worker',
-    subEn: 'Looping retro motion sequence',
+    subEn: 'Looping motion reel via Web Worker',
     kind: 'motion',
   },
   {
     format: 'video-live',
     labelVi: 'Video Live Moment (MP4/WebM)',
-    labelEn: 'Live Moment Video (MP4)',
+    labelEn: 'Live Moment Video (MP4/WebM)',
     subVi: 'Khoảnh khắc tạo dáng như máy Life4Cut',
-    subEn: 'Behind-the-scenes clip export',
+    subEn: 'Live video reel like Life4Cut',
     kind: 'motion',
   },
   {
     format: 'jpg-high',
     labelVi: 'Ảnh JPEG nhẹ (95%)',
-    labelEn: 'Compact JPEG (95%)',
+    labelEn: 'High-Quality JPEG (95%)',
     subVi: 'Nhẹ dung lượng để gửi Zalo/Messenger nhanh',
-    subEn: 'Fast sharing file size',
+    subEn: 'Lightweight for fast chat sharing',
     kind: 'image',
   },
   {
     format: 'webp-high',
     labelVi: 'Ảnh WebP hiện đại',
-    labelEn: 'Modern WebP',
+    labelEn: 'Modern WebP Image',
     subVi: 'Siêu gọn nhẹ cho web & blog',
-    subEn: 'Compact web-ready format',
+    subEn: 'Compact modern web format',
     kind: 'image',
   },
 ];
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Image load failed'));
+    img.src = src;
+  });
+}
 
 export function StudioEditorView() {
   const booth = useBoothStore((s) => s.booth);
@@ -191,9 +232,7 @@ export function StudioEditorView() {
   const locale = booth.config.locale;
   const t = COPY[locale];
 
-  const [activeTab, setActiveTab] = useState<StudioTab>(
-    booth.studio.checkIn.enabled ? 'checkin' : 'frame',
-  );
+  const [activeTab, setActiveTab] = useState<StudioTab>('frame');
   const [frameCategory, setFrameCategory] = useState<FrameCategory>('xeom');
   const [filterCategory, setFilterCategory] = useState<FilterCategory>('korean');
   const [stickerCategory, setStickerCategory] = useState<StickerCategory>('props');
@@ -201,30 +240,80 @@ export function StudioEditorView() {
 
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [brushActive, setBrushActive] = useState(false);
-  const [brushColor, setBrushColor] = useState('#ffffff');
+  const [brushColor, setBrushColor] = useState('#22c55e');
   const [brushStyle, setBrushStyle] = useState<'pen' | 'highlighter' | 'neon'>('pen');
   const [brushWidthPct, setBrushWidthPct] = useState(0.012);
   const [newTextDraft, setNewTextDraft] = useState('');
   const [newTextColor, setNewTextColor] = useState('#ffffff');
   const [newTextBg, setNewTextBg] = useState<string | null>('#09090b');
-  const [newTextFont, setNewTextFont] = useState<TextOverlay['fontFamily']>('sans');
+  const [newTextFont, setNewTextFont] = useState<'sans' | 'display' | 'mono'>('sans');
   const [previewReady, setPreviewReady] = useState(false);
+  const [aiFitting, setAiFitting] = useState(false);
+  const [snapGuide, setSnapGuide] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
+  const [canvasBox, setCanvasBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const customFrameInputRef = useRef<HTMLInputElement | null>(null);
   const activeStrokeRef = useRef<BrushPoint[] | null>(null);
-  const dragStateRef = useRef<{
-    overlayId: string;
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-  } | null>(null);
+  const interactionRef = useRef<
+    | {
+        mode: 'drag';
+        overlayId: string;
+        startClientX: number;
+        startClientY: number;
+        origX: number;
+        origY: number;
+      }
+    | {
+        mode: 'scale';
+        overlayId: string;
+        centerX: number;
+        centerY: number;
+        startDist: number;
+        origScale: number;
+      }
+    | {
+        mode: 'rotate';
+        overlayId: string;
+        centerX: number;
+        centerY: number;
+        startAngle: number;
+        origRot: number;
+      }
+    | null
+  >(null);
 
   const isExporting = booth.fsm.phase === 'exporting';
   const exportProgress = booth.fsm.phase === 'exporting' ? booth.fsm.progressPct : 0;
 
-  // Render live studio preview canvas pixel-accurately whenever document or selection changes
+  const measureCanvasOverlayBox = useCallback(() => {
+    const stage = stageRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return;
+    const sr = stage.getBoundingClientRect();
+    const cr = canvas.getBoundingClientRect();
+    if (cr.width < 10 || cr.height < 10) return;
+    setCanvasBox({
+      left: cr.left - sr.left,
+      top: cr.top - sr.top,
+      width: cr.width,
+      height: cr.height,
+    });
+  }, []);
+
+  useEffect(() => {
+    const ro = new ResizeObserver(() => measureCanvasOverlayBox());
+    if (stageRef.current) ro.observe(stageRef.current);
+    if (canvasRef.current) ro.observe(canvasRef.current);
+    window.addEventListener('resize', measureCanvasOverlayBox);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measureCanvasOverlayBox);
+    };
+  }, [measureCanvasOverlayBox]);
+
+  // Live crisp preview render (with dashed guide only when not using DOM gizmo, keeping export clean)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -236,17 +325,24 @@ export function StudioEditorView() {
       locale,
       scale: 0.65,
       targetCanvas: canvas,
-      selectedOverlayId,
-    }).then(() => {
-      if (!cancelled) setPreviewReady(true);
-    });
+      selectedOverlayId: null, // Interactive DOM transform gizmo handles crisp selection & drag/scale/rotate!
+    })
+      .then(() => {
+        if (!cancelled) {
+          setPreviewReady(true);
+          requestAnimationFrame(measureCanvasOverlayBox);
+        }
+      })
+      .catch(() => {
+        /* Handled gracefully */
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [booth.studio, booth.capturedPool, locale, selectedOverlayId]);
+  }, [booth.studio, booth.capturedPool, locale, measureCanvasOverlayBox]);
 
-  // Keyboard shortcuts: Ctrl+Z / Ctrl+Y Undo-Redo, Arrow-key overlay nudge, Delete overlay
+  // Keyboard shortcuts: Ctrl+Z / Ctrl+Y / Arrow nudge / Delete selected
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -291,6 +387,87 @@ export function StudioEditorView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [redoStudio, selectedOverlayId, undoStudio, updateStudioWithHistory]);
 
+  // Global pointer listeners for silky smooth drag / scale / rotate on the interactive DOM gizmo
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const active = interactionRef.current;
+      const canvas = canvasRef.current;
+      if (!active || !canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const latest = useBoothStore.getState().booth;
+
+      if (active.mode === 'drag') {
+        const dx = (e.clientX - active.startClientX) / Math.max(1, rect.width);
+        const dy = (e.clientY - active.startClientY) / Math.max(1, rect.height);
+        let nextX = active.origX + dx;
+        let nextY = active.origY + dy;
+
+        // Magnetic center alignment snap (within 2.2% of center)
+        const snapX = Math.abs(nextX - 0.5) < 0.022;
+        const snapY = Math.abs(nextY - 0.5) < 0.022;
+        if (snapX) nextX = 0.5;
+        if (snapY) nextY = 0.5;
+        setSnapGuide({ x: snapX, y: snapY });
+
+        dispatch({
+          type: 'UPDATE_STUDIO',
+          studio: {
+            ...latest.studio,
+            overlays: updateOverlay(latest.studio.overlays, active.overlayId, (item) =>
+              item.kind === 'brush' ? item : { ...item, xPct: nextX, yPct: nextY },
+            ),
+          },
+        });
+      } else if (active.mode === 'scale') {
+        const dist = Math.hypot(e.clientX - active.centerX, e.clientY - active.centerY);
+        const factor = dist / Math.max(12, active.startDist);
+        const nextScale = Math.max(0.35, Math.min(2.6, active.origScale * factor));
+        dispatch({
+          type: 'UPDATE_STUDIO',
+          studio: {
+            ...latest.studio,
+            overlays: updateOverlay(latest.studio.overlays, active.overlayId, (item) =>
+              item.kind === 'brush' ? item : { ...item, scale: nextScale },
+            ),
+          },
+        });
+      } else if (active.mode === 'rotate') {
+        const ang = Math.atan2(e.clientY - active.centerY, e.clientX - active.centerX);
+        let deg = active.origRot + ((ang - active.startAngle) * 180) / Math.PI;
+        // Soft snap to 0°, ±90°, ±180° within 4°
+        for (const snap of [-180, -90, 0, 90, 180]) {
+          if (Math.abs(deg - snap) < 4) deg = snap;
+        }
+        dispatch({
+          type: 'UPDATE_STUDIO',
+          studio: {
+            ...latest.studio,
+            overlays: updateOverlay(latest.studio.overlays, active.overlayId, (item) =>
+              item.kind === 'brush' ? item : { ...item, rotationDeg: Math.round(deg) },
+            ),
+          },
+        });
+      }
+    };
+
+    const onPointerUp = () => {
+      if (interactionRef.current) {
+        interactionRef.current = null;
+        setSnapGuide({ x: false, y: false });
+        updateStudioWithHistory((prev) => ({ ...prev }));
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [dispatch, updateStudioWithHistory]);
+
   const toNormalizedPoint = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return { xPct: 0.5, yPct: 0.5 };
@@ -326,9 +503,9 @@ export function StudioEditorView() {
     );
 
     if (hit) {
-      e.currentTarget.setPointerCapture(e.pointerId);
       setSelectedOverlayId(hit.id);
-      dragStateRef.current = {
+      interactionRef.current = {
+        mode: 'drag',
         overlayId: hit.id,
         startClientX: e.clientX,
         startClientY: e.clientY,
@@ -371,26 +548,6 @@ export function StudioEditorView() {
         ctx.stroke();
         ctx.restore();
       }
-      return;
-    }
-
-    if (dragStateRef.current) {
-      const rect = canvas.getBoundingClientRect();
-      const dx = (e.clientX - dragStateRef.current.startClientX) / Math.max(1, rect.width);
-      const dy = (e.clientY - dragStateRef.current.startClientY) / Math.max(1, rect.height);
-      const targetId = dragStateRef.current.overlayId;
-      const nextX = dragStateRef.current.origX + dx;
-      const nextY = dragStateRef.current.origY + dy;
-
-      dispatch({
-        type: 'UPDATE_STUDIO',
-        studio: {
-          ...booth.studio,
-          overlays: updateOverlay(booth.studio.overlays, targetId, (item) =>
-            item.kind === 'brush' ? item : { ...item, xPct: nextX, yPct: nextY },
-          ),
-        },
-      });
     }
   };
 
@@ -416,11 +573,6 @@ export function StudioEditorView() {
         overlays: addOverlay(prev.overlays, stroke),
       }));
     }
-
-    if (dragStateRef.current) {
-      dragStateRef.current = null;
-      updateStudioWithHistory((prev) => ({ ...prev }));
-    }
   };
 
   const handleAddSticker = (stickerId: string) => {
@@ -430,8 +582,8 @@ export function StudioEditorView() {
       kind: 'sticker',
       id,
       stickerId,
-      xPct: 0.5 + (Math.random() - 0.5) * 0.24,
-      yPct: 0.35 + (Math.random() - 0.5) * 0.28,
+      xPct: 0.5 + (Math.random() - 0.5) * 0.16,
+      yPct: 0.36 + (Math.random() - 0.5) * 0.22,
       scale: 1,
       rotationDeg: 0,
       opacity: 1,
@@ -442,6 +594,108 @@ export function StudioEditorView() {
       overlays: addOverlay(prev.overlays, newItem),
     }));
     setSelectedOverlayId(id);
+  };
+
+  // AI Auto-Fit Face Prop across ALL slots in the current strip using 478-point MediaPipe Landmarks!
+  const handleAiAutoFitFaceProp = async (propId: ArFacePropId) => {
+    if (propId === 'none' || propId === 'ar-blush-sparkle' || aiFitting) return;
+    setAiFitting(true);
+    setBrushActive(false);
+    try {
+      await faceArEngine.ensureReady();
+      const geom = solveLayoutGeometry(booth.studio.layoutId, 1);
+      const photoMap = new Map(booth.capturedPool.map((p) => [p.id, p]));
+      const baseStickerSize = Math.max(40, Math.round(geom.width * 0.17));
+      const newStickers: StickerOverlay[] = [];
+
+      for (let i = 0; i < geom.slots.length; i++) {
+        const slot = geom.slots[i]!;
+        const pid = booth.studio.selectedSlotIds[i];
+        const photo = pid ? photoMap.get(pid) : undefined;
+        if (!photo) continue;
+
+        const img = await loadImageElement(photo.dataUrl);
+        const faces = faceArEngine.detectOnSource(img, img.naturalWidth, img.naturalHeight, false);
+        const crop = computeCoverCrop(img.naturalWidth, img.naturalHeight, slot.width, slot.height, photo.crop);
+        const shouldUnmirror =
+          photo.mirrored && booth.studio.mirrorExportMode === 'unmirror-true-text';
+
+        for (const face of faces) {
+          const placed = resolvePropPlacementForFace(
+            face,
+            propId,
+            img.naturalWidth,
+            img.naturalHeight,
+            shouldUnmirror,
+          );
+          if (!placed) continue;
+
+          // Map from cropped source pixels -> exact normalized strip canvas coordinates!
+          const relX = (placed.x - crop.sx) / Math.max(1, crop.sw);
+          const relY = (placed.y - crop.sy) / Math.max(1, crop.sh);
+          if (relX < -0.15 || relX > 1.15 || relY < -0.15 || relY > 1.15) continue;
+
+          const stripX = (slot.x + relX * slot.width) / geom.width;
+          const stripY = (slot.y + relY * slot.height) / geom.height;
+          const propScaleOnStrip = ((placed.size / Math.max(1, crop.sw)) * slot.width) / baseStickerSize;
+
+          newStickers.push({
+            kind: 'sticker',
+            id: `ai-${propId}-${i}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            stickerId: propId,
+            xPct: Math.max(0.05, Math.min(0.95, stripX)),
+            yPct: Math.max(0.03, Math.min(0.95, stripY)),
+            scale: Math.max(0.4, Math.min(2.2, propScaleOnStrip)),
+            rotationDeg: Math.round((placed.rotationRad * 180) / Math.PI),
+            opacity: 1,
+            zIndex: 2,
+          });
+        }
+      }
+
+      if (newStickers.length > 0) {
+        updateStudioWithHistory((prev) => {
+          let nextOverlays = prev.overlays;
+          for (const st of newStickers) {
+            nextOverlays = addOverlay(nextOverlays, st);
+          }
+          return { ...prev, overlays: nextOverlays };
+        });
+        setSelectedOverlayId(newStickers[0]!.id);
+        showToast(
+          locale === 'vi'
+            ? `AI đã nhận diện và tự gắn lên ${newStickers.length} khuôn mặt!`
+            : `AI auto-fitted prop onto ${newStickers.length} detected face(s)!`,
+        );
+      } else {
+        handleAddSticker(propId);
+      }
+    } finally {
+      setAiFitting(false);
+    }
+  };
+
+  const handleMagicSurpriseCombo = () => {
+    const pick = MAGIC_COMBOS[Math.floor(Math.random() * MAGIC_COMBOS.length)]!;
+    const spec = FILTER_PRESETS[pick.filter];
+    updateStudioWithHistory((prev) => ({
+      ...prev,
+      frame: { ...prev.frame, style: pick.frame, customColor: null },
+      filter: {
+        ...prev.filter,
+        preset: pick.filter,
+        intensity: 0.88,
+        glow: spec.defaultGlow,
+        skinSmooth: spec.defaultSkinSmooth,
+        grain: spec.defaultGrain,
+        vignette: spec.defaultVignette,
+      },
+    }));
+    showToast(
+      locale === 'vi'
+        ? `Phối nhanh: ${FRAME_STYLES[pick.frame].labelVi} × ${spec.labelVi}`
+        : `Combo: ${FRAME_STYLES[pick.frame].labelEn} × ${spec.labelEn}`,
+    );
   };
 
   const handleAddText = () => {
@@ -470,6 +724,22 @@ export function StudioEditorView() {
     }));
     setSelectedOverlayId(id);
     setNewTextDraft('');
+  };
+
+  const handleDuplicateSelected = () => {
+    if (!selectedOverlay) return;
+    const copyId = `${selectedOverlay.kind === 'sticker' ? 'stk' : 'txt'}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const clone = {
+      ...selectedOverlay,
+      id: copyId,
+      xPct: Math.min(0.92, selectedOverlay.xPct + 0.06),
+      yPct: Math.min(0.92, selectedOverlay.yPct + 0.04),
+    };
+    updateStudioWithHistory((prev) => ({
+      ...prev,
+      overlays: addOverlay(prev.overlays, clone),
+    }));
+    setSelectedOverlayId(copyId);
   };
 
   const handleCustomFrameUpload = async (file: File | undefined) => {
@@ -501,6 +771,10 @@ export function StudioEditorView() {
   );
   const activeCropPhotoId = booth.studio.selectedSlotIds[safeSlotIdx];
   const activeCropPhoto = booth.capturedPool.find((p) => p.id === activeCropPhotoId);
+  const firstPhotoPreviewUrl =
+    booth.capturedPool.find((p) => p.id === booth.studio.selectedSlotIds[0])?.dataUrl ??
+    booth.capturedPool[0]?.dataUrl ??
+    './demo-shots/pose-1.webp';
 
   const stampStylesMeta: Array<{ id: CheckInStampStyle; vi: string; en: string }> = [
     { id: 'ink-stamp', vi: 'Mộc đỏ', en: 'Ink Stamp' },
@@ -524,6 +798,23 @@ export function StudioEditorView() {
   );
   const visibleStickers = STICKER_CATALOG.filter((s) => s.category === stickerCategory);
 
+  // Compute interactive DOM gizmo pixel geometry synced directly to the rendered canvas
+  const gizmoRect =
+    selectedOverlay && canvasBox
+      ? {
+          cx: canvasBox.left + selectedOverlay.xPct * canvasBox.width,
+          cy: canvasBox.top + selectedOverlay.yPct * canvasBox.height,
+          w:
+            selectedOverlay.kind === 'text'
+              ? Math.max(96, Math.min(canvasBox.width * 0.84, (selectedOverlay.text.length * 8.5 + 32) * selectedOverlay.scale))
+              : Math.max(54, canvasBox.width * 0.25 * selectedOverlay.scale),
+          h:
+            selectedOverlay.kind === 'text'
+              ? Math.max(36, canvasBox.width * 0.11 * selectedOverlay.scale)
+              : Math.max(48, canvasBox.width * 0.22 * selectedOverlay.scale),
+        }
+      : null;
+
   return (
     <section
       className="relative flex w-full max-w-full shrink-0 flex-col overflow-hidden"
@@ -543,41 +834,43 @@ export function StudioEditorView() {
 
       {isExporting && (
         <div
-          className="fixed inset-0 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 flex items-center justify-center bg-black/78 p-4 backdrop-blur-sm"
           style={{ zIndex: 'var(--z-modal)' }}
           role="dialog"
           aria-modal="true"
           aria-label={t.studio.exportingLabel}
         >
-          <div className="studio-panel flex w-full max-w-sm flex-col items-center gap-4 p-6 text-center">
-            <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/20 border-t-[var(--hivis)]" />
-            <div className="w-full">
-              <p className="text-sm font-bold">{t.studio.exportingLabel}</p>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
-                <div
-                  className="h-full transition-[width] duration-200"
-                  style={{ width: `${exportProgress}%`, backgroundColor: 'var(--hivis)' }}
-                />
+          <div className="bezel-shell w-full max-w-sm">
+            <div className="bezel-core flex flex-col items-center gap-4 p-6 text-center">
+              <div className="h-10 w-10 animate-spin rounded-full border-2 border-white/20 border-t-[var(--hivis)]" />
+              <div className="w-full">
+                <p className="text-sm font-bold">{t.studio.exportingLabel}</p>
+                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
+                  <div
+                    className="h-full transition-[width] duration-200"
+                    style={{ width: `${exportProgress}%`, backgroundColor: 'var(--hivis)' }}
+                  />
+                </div>
+                <p className="font-mono-tabular mt-1.5 text-xs" style={{ color: 'var(--muted)' }}>
+                  {exportProgress}%
+                </p>
               </div>
-              <p className="font-mono-tabular mt-1.5 text-xs" style={{ color: 'var(--muted)' }}>
-                {exportProgress}%
-              </p>
+              <button
+                type="button"
+                onClick={() => dispatch({ type: 'CANCEL_EXPORT' })}
+                className="btn-studio btn-ghost !min-h-[40px] !text-xs"
+              >
+                <X size={15} aria-hidden="true" />
+                <span>{t.studio.cancelExport}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => dispatch({ type: 'CANCEL_EXPORT' })}
-              className="btn-studio btn-ghost !min-h-[40px] !text-xs"
-            >
-              <X size={15} aria-hidden="true" />
-              <span>{t.studio.cancelExport}</span>
-            </button>
           </div>
         </div>
       )}
 
       {/* Main Split Studio Layout — strict minmax(0,1fr) row ensures entire 4-cut strip ALWAYS fits top-to-bottom! */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 px-3 py-2 sm:px-5 lg:grid lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] lg:gap-5 lg:py-3">
-        {/* LEFT / TOP: Auto-Fit Live Strip Stage */}
+        {/* LEFT / TOP: Auto-Fit Live Strip Stage with Direct Interactive Transform Gizmo */}
         <div className="flex h-full min-h-0 flex-1 flex-col gap-2 lg:col-span-6 xl:col-span-7">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1">
@@ -587,7 +880,7 @@ export function StudioEditorView() {
                 onClick={undoStudio}
                 aria-label={t.studio.undo}
                 title={`${t.studio.undo} (Ctrl+Z)`}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border disabled:opacity-35"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border transition-transform active:scale-95 disabled:opacity-35"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 <ArrowCounterClockwise size={17} aria-hidden="true" />
@@ -598,10 +891,26 @@ export function StudioEditorView() {
                 onClick={redoStudio}
                 aria-label={t.studio.redo}
                 title={`${t.studio.redo} (Ctrl+Y)`}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border disabled:opacity-35"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border transition-transform active:scale-95 disabled:opacity-35"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 <ArrowClockwise size={17} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleMagicSurpriseCombo}
+                data-testid="studio-magic-combo-btn"
+                aria-label={locale === 'vi' ? 'Phối nhanh' : 'Shuffle'}
+                title={locale === 'vi' ? 'Phối nhanh Khung + Màu ngẫu nhiên' : 'Randomize frame & look'}
+                className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-all hover:border-[var(--hivis)] active:scale-95"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              >
+                <Shuffle size={15} style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+                <span className="hidden sm:inline">
+                  {locale === 'vi' ? 'Phối nhanh' : 'Shuffle'}
+                </span>
               </button>
 
               {booth.capturedPool.length > 1 && (
@@ -610,7 +919,7 @@ export function StudioEditorView() {
                   onClick={() => dispatch({ type: 'BACK_TO_SELECT' })}
                   aria-label={locale === 'vi' ? 'Đổi ảnh' : 'Pick shots'}
                   title={locale === 'vi' ? 'Đổi ảnh' : 'Pick shots'}
-                  className="flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold"
+                  className="flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                 >
                   <FilmStrip size={15} aria-hidden="true" />
@@ -628,7 +937,7 @@ export function StudioEditorView() {
                 onClick={() => void saveCurrentToGallery()}
                 aria-label={t.studio.saveGallery}
                 title={t.studio.saveGallery}
-                className="flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold"
+                className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 <FloppyDisk size={15} aria-hidden="true" />
@@ -638,7 +947,7 @@ export function StudioEditorView() {
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'BACK_TO_PREVIEW' })}
-                className="flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold"
+                className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 <Camera size={15} aria-hidden="true" />
@@ -659,8 +968,13 @@ export function StudioEditorView() {
           </div>
 
           <div
-            className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border"
-            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            ref={stageRef}
+            className="relative min-h-0 flex-1 overflow-hidden rounded-[22px] border"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--border)',
+              boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
+            }}
           >
             <div className="absolute inset-2.5 flex items-center justify-center sm:inset-4">
               <canvas
@@ -671,7 +985,7 @@ export function StudioEditorView() {
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={handleCanvasPointerUp}
                 onPointerCancel={handleCanvasPointerUp}
-                className="block max-h-full max-w-full rounded-md object-contain shadow-sm"
+                className="block max-h-full max-w-full rounded-lg object-contain shadow-[0_22px_50px_-14px_rgba(0,0,0,0.65)]"
                 style={{
                   width: 'auto',
                   height: 'auto',
@@ -681,21 +995,182 @@ export function StudioEditorView() {
               />
             </div>
 
+            {/* Smart Magnetic Center Alignment Snap Guidelines */}
+            {canvasBox && snapGuide.x && (
+              <div
+                className="pointer-events-none absolute w-px"
+                style={{
+                  left: canvasBox.left + canvasBox.width / 2,
+                  top: canvasBox.top,
+                  height: canvasBox.height,
+                  backgroundColor: 'var(--hivis)',
+                }}
+                aria-hidden="true"
+              />
+            )}
+            {canvasBox && snapGuide.y && (
+              <div
+                className="pointer-events-none absolute h-px"
+                style={{
+                  left: canvasBox.left,
+                  top: canvasBox.top + canvasBox.height / 2,
+                  width: canvasBox.width,
+                  backgroundColor: 'var(--hivis)',
+                }}
+                aria-hidden="true"
+              />
+            )}
+
+            {/* DIRECT ON-CANVAS INTERACTIVE TRANSFORM GIZMO (Drag · Scale ⤢ · Rotate ↻ · Duplicate · Delete) */}
+            {selectedOverlay && gizmoRect && !brushActive && !isExporting && (
+              <div
+                data-testid="on-canvas-transform-gizmo"
+                className="pointer-events-none absolute"
+                style={{
+                  left: gizmoRect.cx,
+                  top: gizmoRect.cy,
+                  width: gizmoRect.w,
+                  height: gizmoRect.h,
+                  transform: `translate(-50%, -50%) rotate(${selectedOverlay.rotationDeg}deg)`,
+                  zIndex: 8,
+                }}
+              >
+                {/* Drag body */}
+                <div
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    interactionRef.current = {
+                      mode: 'drag',
+                      overlayId: selectedOverlay.id,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      origX: selectedOverlay.xPct,
+                      origY: selectedOverlay.yPct,
+                    };
+                  }}
+                  className="pointer-events-auto h-full w-full cursor-move rounded-lg border-2 border-dashed shadow-sm"
+                  style={{
+                    borderColor: 'var(--hivis)',
+                    backgroundColor: 'rgba(34, 197, 94, 0.06)',
+                    touchAction: 'none',
+                  }}
+                />
+
+                {/* Top Rotate Handle ↻ */}
+                <div
+                  className="pointer-events-none absolute -top-7 left-1/2 h-7 w-0.5 -translate-x-1/2"
+                  style={{ backgroundColor: 'var(--hivis)' }}
+                />
+                <button
+                  type="button"
+                  aria-label={locale === 'vi' ? 'Xoay mục đang chọn' : 'Rotate item'}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    const sr = stageRef.current?.getBoundingClientRect();
+                    if (!sr) return;
+                    const centerX = sr.left + gizmoRect.cx;
+                    const centerY = sr.top + gizmoRect.cy;
+                    interactionRef.current = {
+                      mode: 'rotate',
+                      overlayId: selectedOverlay.id,
+                      centerX,
+                      centerY,
+                      startAngle: Math.atan2(e.clientY - centerY, e.clientX - centerX),
+                      origRot: selectedOverlay.rotationDeg,
+                    };
+                  }}
+                  className="pointer-events-auto absolute -top-10 left-1/2 flex h-7 w-7 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white shadow-md active:cursor-grabbing"
+                  style={{
+                    backgroundColor: 'var(--hivis)',
+                    color: 'var(--hivis-ink)',
+                    touchAction: 'none',
+                  }}
+                >
+                  <ArrowClockwise size={13} weight="bold" />
+                </button>
+
+                {/* Top-Right Delete Button ✕ */}
+                <button
+                  type="button"
+                  aria-label={t.studio.deleteSelected}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updateStudioWithHistory((prev) => ({
+                      ...prev,
+                      overlays: removeOverlay(prev.overlays, selectedOverlay.id),
+                    }));
+                    setSelectedOverlayId(null);
+                  }}
+                  className="pointer-events-auto absolute -right-3 -top-3 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-red-600 text-white shadow-md transition-transform hover:scale-110"
+                >
+                  <X size={12} weight="bold" />
+                </button>
+
+                {/* Bottom-Left Duplicate Button ⧉ */}
+                <button
+                  type="button"
+                  aria-label={locale === 'vi' ? 'Nhân bản' : 'Duplicate'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDuplicateSelected();
+                  }}
+                  className="pointer-events-auto absolute -bottom-3 -left-3 flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-zinc-900 text-white shadow-md transition-transform hover:scale-110"
+                >
+                  <CopySimple size={12} weight="bold" />
+                </button>
+
+                {/* Bottom-Right Direct Scale Handle ⤢ */}
+                <button
+                  type="button"
+                  aria-label={locale === 'vi' ? 'Phóng to thu nhỏ' : 'Resize item'}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    const sr = stageRef.current?.getBoundingClientRect();
+                    if (!sr) return;
+                    const centerX = sr.left + gizmoRect.cx;
+                    const centerY = sr.top + gizmoRect.cy;
+                    interactionRef.current = {
+                      mode: 'scale',
+                      overlayId: selectedOverlay.id,
+                      centerX,
+                      centerY,
+                      startDist: Math.hypot(e.clientX - centerX, e.clientY - centerY),
+                      origScale: selectedOverlay.scale,
+                    };
+                  }}
+                  className="pointer-events-auto absolute -bottom-3 -right-3 flex h-7 w-7 cursor-nwse-resize items-center justify-center rounded-full border-2 border-white shadow-md"
+                  style={{
+                    backgroundColor: 'var(--primary)',
+                    color: 'var(--primary-ink)',
+                    touchAction: 'none',
+                  }}
+                >
+                  <ArrowsOutSimple size={13} weight="bold" />
+                </button>
+              </div>
+            )}
+
             {brushActive && (
               <span
-                className="pointer-events-none absolute left-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                className="pointer-events-none absolute left-3 top-3 rounded-full px-3 py-1 text-[11px] font-bold shadow-md"
                 style={{ backgroundColor: 'var(--hivis)', color: 'var(--hivis-ink)' }}
               >
-                {locale === 'vi' ? 'Đang vẽ tay — chạm & kéo lên ảnh' : 'Brush active — drag on strip'}
+                {locale === 'vi'
+                  ? 'Đang vẽ tay — chạm & kéo lên ảnh'
+                  : 'Brush active — drag on strip'}
               </span>
             )}
           </div>
         </div>
 
-        {/* RIGHT / BOTTOM: Calm 5-Tab Full-Feature Inspector */}
+        {/* RIGHT / BOTTOM: Machined 5-Tab Visual-First Inspector */}
         <aside
-          className="flex max-h-[48%] min-h-[230px] shrink-0 flex-col overflow-hidden rounded-2xl border lg:col-span-6 lg:max-h-full lg:min-h-0 xl:col-span-5"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          className="flex max-h-[48%] min-h-[230px] shrink-0 flex-col overflow-hidden rounded-[22px] border lg:col-span-6 lg:max-h-full lg:min-h-0 xl:col-span-5"
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderColor: 'var(--border)',
+            boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
+          }}
         >
           <div
             className="grid shrink-0 grid-cols-5 border-b"
@@ -723,22 +1198,29 @@ export function StudioEditorView() {
                     setActiveTab(tab.id);
                     if (tab.id !== 'decor') setBrushActive(false);
                   }}
-                  className="flex min-h-[46px] flex-col items-center justify-center gap-0.5 border-b-2 px-1 text-[11px] font-semibold transition-colors"
+                  className="relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-semibold transition-colors"
                   style={{
-                    borderBottomColor: active ? 'var(--hivis)' : 'transparent',
                     color: active ? 'var(--ink)' : 'var(--muted)',
                     backgroundColor: active ? 'var(--bg)' : 'transparent',
                   }}
                 >
                   <Icon size={17} weight={active ? 'fill' : 'regular'} aria-hidden="true" />
                   <span className="truncate">{tab.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="studio-active-tab-bar"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-x-2 bottom-0 h-[2.5px] rounded-full"
+                      style={{ backgroundColor: 'var(--hivis)' }}
+                    />
+                  )}
                 </button>
               );
             })}
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto p-3.5 pb-safe">
-            {/* TAB 1: 24+ FRAMES + UNLIMITED COLOR PICKER + DATE FORMAT + PER-SLOT CROP/ZOOM & RETAKE */}
+            {/* TAB 1: VISUAL 25 FRAMES + COLOR PICKER + DATE FORMAT + PER-SLOT CROP/ZOOM & RETAKE */}
             {activeTab === 'frame' && (
               <>
                 <div>
@@ -754,7 +1236,7 @@ export function StudioEditorView() {
                           onClick={() =>
                             dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
                           }
-                          className="min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-semibold"
+                          className="min-h-[34px] shrink-0 rounded-xl border px-2.5 text-xs font-semibold transition-all active:scale-[0.97]"
                           style={{
                             backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                             color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -768,7 +1250,7 @@ export function StudioEditorView() {
                   </div>
                 </div>
 
-                {/* Categorized 24+ frames */}
+                {/* Categorized 24+ frames with VISUAL MINI-STRIP THUMBNAILS */}
                 <div className="space-y-2.5">
                   <div className="rail-scroll">
                     {FRAME_CATEGORIES.map((cat) => (
@@ -777,7 +1259,7 @@ export function StudioEditorView() {
                         type="button"
                         data-testid={`frame-cat-${cat.id}`}
                         onClick={() => setFrameCategory(cat.id)}
-                        className="min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-bold"
+                        className="min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-bold transition-all active:scale-[0.97]"
                         style={{
                           backgroundColor:
                             frameCategory === cat.id ? 'var(--hivis)' : 'var(--bg)',
@@ -791,7 +1273,7 @@ export function StudioEditorView() {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {visibleFrames.map((fid) => {
                       const spec = FRAME_STYLES[fid];
                       const active =
@@ -811,23 +1293,14 @@ export function StudioEditorView() {
                               },
                             }))
                           }
-                          className="flex min-h-[40px] items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs font-semibold"
+                          className="flex min-h-[54px] items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-all hover:border-[var(--hivis)] active:scale-[0.98]"
                           style={{
-                            backgroundColor: active ? 'var(--bg)' : 'transparent',
+                            backgroundColor: active ? 'var(--hivis-soft)' : 'var(--bg)',
                             borderColor: active ? 'var(--hivis)' : 'var(--border)',
                           }}
                         >
-                          <span
-                            className="h-5 w-5 shrink-0 rounded border"
-                            style={{
-                              background: spec.bgSecondary
-                                ? `linear-gradient(135deg, ${spec.bgColor}, ${spec.bgSecondary})`
-                                : spec.bgColor,
-                              borderColor: spec.accentColor || spec.borderColor,
-                            }}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">
+                          <MiniFrameThumb spec={spec} />
+                          <span className="line-clamp-2 leading-tight">
                             {locale === 'vi' ? spec.labelVi : spec.labelEn}
                           </span>
                         </button>
@@ -837,7 +1310,10 @@ export function StudioEditorView() {
                 </div>
 
                 {/* Unlimited Custom Frame Color Picker + Swatches */}
-                <div className="space-y-2 rounded-xl border p-2.5" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                <div
+                  className="space-y-2 rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold">
                       {locale === 'vi' ? 'Tự phối màu khung (vô hạn màu)' : 'Custom Frame Color'}
@@ -847,8 +1323,13 @@ export function StudioEditorView() {
                         <span>{locale === 'vi' ? 'Bảng màu' : 'Picker'}</span>
                         <input
                           type="color"
-                          aria-label={locale === 'vi' ? 'Chọn màu khung tùy ý' : 'Pick custom frame color'}
-                          value={booth.studio.frame.customColor || FRAME_STYLES[booth.studio.frame.style].bgColor}
+                          aria-label={
+                            locale === 'vi' ? 'Chọn màu khung tùy ý' : 'Pick custom frame color'
+                          }
+                          value={
+                            booth.studio.frame.customColor ||
+                            FRAME_STYLES[booth.studio.frame.style].bgColor
+                          }
                           onChange={(e) =>
                             dispatch({
                               type: 'UPDATE_STUDIO',
@@ -871,7 +1352,7 @@ export function StudioEditorView() {
                               frame: { ...prev.frame, customColor: null },
                             }))
                           }
-                          className="rounded border px-2 py-0.5 text-[11px] font-semibold"
+                          className="rounded-lg border px-2 py-0.5 text-[11px] font-semibold"
                           style={{ borderColor: 'var(--border)' }}
                         >
                           Reset
@@ -891,7 +1372,7 @@ export function StudioEditorView() {
                             frame: { ...prev.frame, customColor: hex },
                           }))
                         }
-                        className="h-6 w-6 rounded-full border-2"
+                        className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"
                         style={{
                           backgroundColor: hex,
                           borderColor:
@@ -921,7 +1402,7 @@ export function StudioEditorView() {
                           },
                         })
                       }
-                      className="min-h-[38px] w-full rounded-lg border px-3 text-xs"
+                      className="min-h-[38px] w-full rounded-xl border px-3 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -969,7 +1450,7 @@ export function StudioEditorView() {
                               frame: { ...prev.frame, dateStampFormat: fmt },
                             }))
                           }
-                          className="font-mono-tabular min-h-[30px] rounded-md border px-2 text-[11px] font-semibold"
+                          className="font-mono-tabular min-h-[30px] rounded-lg border px-2 text-[11px] font-semibold"
                           style={{
                             backgroundColor:
                               booth.studio.frame.dateStampFormat === fmt
@@ -1001,7 +1482,7 @@ export function StudioEditorView() {
                               patch: { mirrorExportMode: mode },
                             })
                           }
-                          className="min-h-[36px] rounded-lg border px-2 text-xs font-semibold"
+                          className="min-h-[36px] rounded-xl border px-2 text-xs font-semibold"
                           style={{
                             backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                             color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1020,7 +1501,7 @@ export function StudioEditorView() {
                     <button
                       type="button"
                       onClick={() => customFrameInputRef.current?.click()}
-                      className="btn-studio btn-ghost !min-h-[36px] !px-3 !text-xs"
+                      className="btn-studio btn-ghost !min-h-[36px] !px-3.5 !text-xs"
                     >
                       <ImageIcon size={15} aria-hidden="true" />
                       <span>{t.studio.customPngFrame}</span>
@@ -1051,7 +1532,7 @@ export function StudioEditorView() {
                 {/* Per-Slot Crop, Pan, Zoom & Instant Retake */}
                 {booth.studio.selectedSlotIds.length > 0 && activeCropPhoto && (
                   <div
-                    className="space-y-2.5 rounded-xl border p-3"
+                    className="space-y-2.5 rounded-2xl border p-3"
                     style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     data-testid="per-slot-crop-panel"
                   >
@@ -1070,7 +1551,7 @@ export function StudioEditorView() {
                             key={`${pid}-${idx}`}
                             type="button"
                             onClick={() => setActiveCropSlotIdx(idx)}
-                            className="font-mono-tabular h-7 min-w-[30px] rounded border px-1.5 text-[11px] font-bold"
+                            className="font-mono-tabular h-7 min-w-[30px] rounded-lg border px-1.5 text-[11px] font-bold"
                             style={{
                               backgroundColor:
                                 safeSlotIdx === idx ? 'var(--hivis)' : 'var(--surface)',
@@ -1108,7 +1589,9 @@ export function StudioEditorView() {
                     </label>
 
                     <label className="flex items-center gap-2 text-xs">
-                      <span className="w-16 shrink-0">{locale === 'vi' ? 'Ngang X' : 'Pan X'}</span>
+                      <span className="w-16 shrink-0">
+                        {locale === 'vi' ? 'Ngang X' : 'Pan X'}
+                      </span>
                       <input
                         type="range"
                         min={-0.5}
@@ -1189,7 +1672,7 @@ export function StudioEditorView() {
             {activeTab === 'checkin' && (
               <div className="space-y-3">
                 <div
-                  className="flex items-center justify-between gap-2 rounded-xl border p-3"
+                  className="flex items-center justify-between gap-2 rounded-2xl border p-3"
                   style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                 >
                   <label className="flex cursor-pointer items-center gap-2 text-xs font-bold sm:text-sm">
@@ -1225,7 +1708,7 @@ export function StudioEditorView() {
                             patch: { enabled: true, status: sid },
                           })
                         }
-                        className="flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 text-left text-xs font-semibold"
+                        className="flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 text-left text-xs font-semibold transition-all active:scale-[0.98]"
                         style={{
                           backgroundColor: active ? spec.badgeBgHex : 'var(--bg)',
                           color: active ? spec.badgeTextHex : 'var(--ink)',
@@ -1255,7 +1738,7 @@ export function StudioEditorView() {
                           patch: { enabled: true, customLabel: e.target.value },
                         })
                       }
-                      className="min-h-[38px] w-full rounded-lg border px-3 text-xs"
+                      className="min-h-[38px] w-full rounded-xl border px-3 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -1277,7 +1760,7 @@ export function StudioEditorView() {
                               patch: { enabled: true, stampStyle: st.id },
                             })
                           }
-                          className="min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold"
+                          className="min-h-[36px] rounded-xl border px-2.5 text-xs font-semibold"
                           style={{
                             backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                             color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1305,7 +1788,7 @@ export function StudioEditorView() {
                           patch: { personName: e.target.value },
                         })
                       }
-                      className="min-h-[36px] w-full rounded-lg border px-2.5 text-xs"
+                      className="min-h-[36px] w-full rounded-xl border px-2.5 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -1323,7 +1806,7 @@ export function StudioEditorView() {
                           patch: { locationTag: e.target.value },
                         })
                       }
-                      className="min-h-[36px] w-full rounded-lg border px-2.5 text-xs"
+                      className="min-h-[36px] w-full rounded-xl border px-2.5 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -1343,7 +1826,7 @@ export function StudioEditorView() {
                           patch: { shiftCode: e.target.value },
                         })
                       }
-                      className="font-mono-tabular min-h-[36px] w-full rounded-lg border px-2.5 text-xs"
+                      className="font-mono-tabular min-h-[36px] w-full rounded-xl border px-2.5 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -1361,7 +1844,7 @@ export function StudioEditorView() {
                           patch: { note: e.target.value },
                         })
                       }
-                      className="min-h-[36px] w-full rounded-lg border px-2.5 text-xs"
+                      className="min-h-[36px] w-full rounded-xl border px-2.5 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                   </label>
@@ -1431,7 +1914,7 @@ export function StudioEditorView() {
               </div>
             )}
 
-            {/* TAB 3: 20 CATEGORIZED STUDIO COLOR LOOKS + 8 SLIDERS */}
+            {/* TAB 3: LIVE PHOTO-APPLIED 20 WEBGL2 COLOR LOOKS + 8 SLIDERS */}
             {activeTab === 'color' && (
               <div className="space-y-3">
                 <div className="rail-scroll">
@@ -1455,10 +1938,20 @@ export function StudioEditorView() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
+                {/* Live Photo-Applied Filter Thumbnail Cards! */}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {visibleFilters.map((fid) => {
                     const spec = FILTER_PRESETS[fid];
                     const active = booth.studio.filter.preset === fid;
+                    const thumbCss = buildPreviewCssFilter({
+                      ...DEFAULT_FILTER,
+                      preset: fid,
+                      intensity: 0.9,
+                      glow: spec.defaultGlow,
+                      skinSmooth: spec.defaultSkinSmooth,
+                      grain: spec.defaultGrain,
+                      vignette: spec.defaultVignette,
+                    });
                     return (
                       <button
                         key={fid}
@@ -1478,21 +1971,43 @@ export function StudioEditorView() {
                             },
                           }))
                         }
-                        className="flex min-h-[40px] items-center gap-2 rounded-lg border px-2.5 text-left text-xs font-semibold"
+                        className="group overflow-hidden rounded-xl border text-left transition-all hover:border-[var(--hivis)] active:scale-[0.98]"
                         style={{
-                          backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
-                          color: active ? 'var(--primary-ink)' : 'var(--ink)',
-                          borderColor: active ? 'var(--primary)' : 'var(--border)',
+                          backgroundColor: active ? 'var(--hivis-soft)' : 'var(--bg)',
+                          borderColor: active ? 'var(--hivis)' : 'var(--border)',
                         }}
                       >
-                        <span
-                          className="h-4 w-4 shrink-0 rounded-full border border-white/30"
-                          style={{ background: spec.swatchGradient }}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">
-                          {locale === 'vi' ? spec.labelVi : spec.labelEn}
-                        </span>
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-black/30">
+                          <img
+                            src={firstPhotoPreviewUrl}
+                            alt=""
+                            aria-hidden="true"
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            style={{ filter: thumbCss }}
+                          />
+                          {fid !== 'original' && (
+                            <span
+                              className="pointer-events-none absolute inset-0"
+                              style={{
+                                background: spec.swatchGradient,
+                                mixBlendMode: 'soft-light',
+                                opacity: 0.34,
+                              }}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                          <span className="truncate text-[11px] font-bold">
+                            {locale === 'vi' ? spec.labelVi : spec.labelEn}
+                          </span>
+                          <span
+                            className="font-mono-tabular shrink-0 text-[9px] font-bold opacity-75"
+                            style={{ color: active ? 'var(--hivis)' : 'var(--muted)' }}
+                          >
+                            {spec.badge}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
@@ -1533,7 +2048,10 @@ export function StudioEditorView() {
                         }
                         className="flex-1 accent-[var(--hivis)]"
                       />
-                      <span className="font-mono-tabular w-10 text-right text-[11px]" style={{ color: 'var(--muted)' }}>
+                      <span
+                        className="font-mono-tabular w-10 text-right text-[11px]"
+                        style={{ color: 'var(--muted)' }}
+                      >
                         {Math.round(booth.studio.filter[sl.key] * 100)}
                       </span>
                     </label>
@@ -1544,10 +2062,19 @@ export function StudioEditorView() {
                     onClick={() =>
                       updateStudioWithHistory((prev) => ({
                         ...prev,
-                        filter: { ...DEFAULT_FILTER, preset: 'original', glow: 0, skinSmooth: 0, grain: 0, vignette: 0, contrast: 0, warmth: 0 },
+                        filter: {
+                          ...DEFAULT_FILTER,
+                          preset: 'original',
+                          glow: 0,
+                          skinSmooth: 0,
+                          grain: 0,
+                          vignette: 0,
+                          contrast: 0,
+                          warmth: 0,
+                        },
                       }))
                     }
-                    className="min-h-[34px] rounded-lg border px-3 text-xs font-semibold"
+                    className="min-h-[34px] rounded-xl border px-3 text-xs font-semibold"
                     style={{ borderColor: 'var(--border)' }}
                   >
                     {locale === 'vi' ? 'Đặt lại màu gốc' : 'Reset color'}
@@ -1556,11 +2083,54 @@ export function StudioEditorView() {
               </div>
             )}
 
-            {/* TAB 4: 42 VECTOR STICKERS & PROPS (REAL THUMBNAILS!) + FULL TEXT EDITOR + BRUSH */}
+            {/* TAB 4: AI AUTO-FIT FACE PROPS + 42 VECTOR STICKERS + FULL TEXT + BRUSH */}
             {activeTab === 'decor' && (
               <div className="space-y-4">
+                {/* 1-Tap AI Face Landmark Auto-Fit Strip */}
+                <div
+                  className="space-y-2 rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--hivis)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <MagicWand size={15} weight="fill" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+                      <span>
+                        {locale === 'vi'
+                          ? 'AI Tự gắn phụ kiện đúng mắt / đầu (478 điểm)'
+                          : 'AI Auto-Fit Props onto Detected Faces'}
+                      </span>
+                    </span>
+                    {aiFitting && (
+                      <span className="font-mono-tabular text-[10px]" style={{ color: 'var(--hivis)' }}>
+                        AI...
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {AR_FACE_PROPS.filter(
+                      (p) => p.id !== 'none' && p.id !== 'ar-blush-sparkle',
+                    ).map((prop) => (
+                      <button
+                        key={prop.id}
+                        type="button"
+                        disabled={aiFitting}
+                        data-testid={`ai-autofit-${prop.id}`}
+                        onClick={() => void handleAiAutoFitFaceProp(prop.id)}
+                        className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold transition-all hover:border-[var(--hivis)] active:scale-95 disabled:opacity-45"
+                        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                      >
+                        <MagicWand size={12} style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+                        <span>{locale === 'vi' ? prop.labelVi : prop.labelEn}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Freehand Brush */}
-                <div className="rounded-xl border p-3" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                <div
+                  className="rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1571,7 +2141,9 @@ export function StudioEditorView() {
                       }`}
                     >
                       <PaintBrush size={15} weight="bold" aria-hidden="true" />
-                      <span>{t.studio.brushMode}: {brushActive ? 'ON' : 'OFF'}</span>
+                      <span>
+                        {t.studio.brushMode}: {brushActive ? 'ON' : 'OFF'}
+                      </span>
                     </button>
 
                     <div className="flex items-center gap-1.5">
@@ -1626,7 +2198,7 @@ export function StudioEditorView() {
                             key={st}
                             type="button"
                             onClick={() => setBrushStyle(st)}
-                            className="rounded-md border px-2 py-1 text-[11px] font-semibold uppercase"
+                            className="rounded-lg border px-2 py-1 text-[11px] font-semibold uppercase"
                             style={{
                               backgroundColor: brushStyle === st ? 'var(--primary)' : 'transparent',
                               color: brushStyle === st ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1659,14 +2231,18 @@ export function StudioEditorView() {
                     <input
                       type="text"
                       maxLength={120}
-                      placeholder={locale === 'vi' ? 'Nhập chữ lên ảnh (Tiếng Việt, Emoji)...' : 'Type overlay text...'}
+                      placeholder={
+                        locale === 'vi'
+                          ? 'Nhập chữ lên ảnh (Tiếng Việt, Emoji)...'
+                          : 'Type overlay text...'
+                      }
                       value={newTextDraft}
                       onChange={(e) => setNewTextDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') handleAddText();
                       }}
                       data-testid="add-text-input"
-                      className="min-h-[38px] flex-1 rounded-lg border px-3 text-xs"
+                      className="min-h-[38px] flex-1 rounded-xl border px-3 text-xs"
                       style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                     />
                     <button
@@ -1698,7 +2274,7 @@ export function StudioEditorView() {
                         key={fn}
                         type="button"
                         onClick={() => setNewTextFont(fn)}
-                        className="rounded border px-2 py-0.5 text-[11px] font-semibold uppercase"
+                        className="rounded-lg border px-2 py-0.5 text-[11px] font-semibold uppercase"
                         style={{
                           backgroundColor: newTextFont === fn ? 'var(--primary)' : 'var(--bg)',
                           color: newTextFont === fn ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1711,7 +2287,7 @@ export function StudioEditorView() {
                     <button
                       type="button"
                       onClick={() => setNewTextBg(newTextBg ? null : '#09090b')}
-                      className="ml-auto rounded border px-2 py-0.5 text-[11px] font-semibold"
+                      className="ml-auto rounded-lg border px-2 py-0.5 text-[11px] font-semibold"
                       style={{ borderColor: 'var(--border)' }}
                     >
                       {newTextBg ? 'Nền: Bật' : 'Nền: Tắt'}
@@ -1749,7 +2325,7 @@ export function StudioEditorView() {
                         type="button"
                         data-testid={`add-sticker-${stk.id}`}
                         onClick={() => handleAddSticker(stk.id)}
-                        className="flex flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-colors hover:border-[var(--hivis)]"
+                        className="flex flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center transition-all hover:-translate-y-0.5 hover:border-[var(--hivis)] active:scale-95"
                         style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                       >
                         <StickerThumb sticker={stk} size={36} />
@@ -1761,16 +2337,18 @@ export function StudioEditorView() {
                   </div>
                 </div>
 
-                {/* Selected Sticker / Text Live Inspector */}
+                {/* Selected Sticker / Text Inspector */}
                 {selectedOverlay && (
                   <div
-                    className="space-y-2.5 rounded-xl border p-3"
+                    className="space-y-2.5 rounded-2xl border p-3"
                     style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--hivis)' }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold">
                         <ArrowsOutSimple size={14} aria-hidden="true" />
-                        {locale === 'vi' ? 'Chỉnh mục đang chọn' : 'Selected item'}
+                        {locale === 'vi'
+                          ? 'Kéo thả, phóng to ⤢ & xoay ↻ trực tiếp trên ảnh'
+                          : 'Drag, resize & rotate directly on strip'}
                       </span>
                       <button
                         type="button"
@@ -1813,7 +2391,7 @@ export function StudioEditorView() {
                               },
                             })
                           }
-                          className="min-h-[34px] w-full rounded-lg border px-2.5 text-xs"
+                          className="min-h-[34px] w-full rounded-xl border px-2.5 text-xs"
                           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                         />
                         <div className="flex flex-wrap items-center gap-1">
@@ -1830,7 +2408,7 @@ export function StudioEditorView() {
                                   ),
                                 }))
                               }
-                              className="flex h-7 w-7 items-center justify-center rounded border"
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border"
                               style={{
                                 backgroundColor:
                                   selectedOverlay.align === al ? 'var(--primary)' : 'transparent',
@@ -1860,12 +2438,16 @@ export function StudioEditorView() {
                                   ),
                                 }))
                               }
-                              className="h-7 rounded border px-2 text-[10px] font-bold uppercase"
+                              className="h-7 rounded-lg border px-2 text-[10px] font-bold uppercase"
                               style={{
                                 backgroundColor:
-                                  selectedOverlay.fontFamily === fn ? 'var(--primary)' : 'transparent',
+                                  selectedOverlay.fontFamily === fn
+                                    ? 'var(--primary)'
+                                    : 'transparent',
                                 color:
-                                  selectedOverlay.fontFamily === fn ? 'var(--primary-ink)' : 'var(--ink)',
+                                  selectedOverlay.fontFamily === fn
+                                    ? 'var(--primary-ink)'
+                                    : 'var(--ink)',
                                 borderColor: 'var(--border)',
                               }}
                             >
@@ -1889,8 +2471,11 @@ export function StudioEditorView() {
                             type: 'UPDATE_STUDIO',
                             studio: {
                               ...booth.studio,
-                              overlays: updateOverlay(booth.studio.overlays, selectedOverlay.id, (o) =>
-                                o.kind === 'brush' ? o : { ...o, scale: Number(e.target.value) },
+                              overlays: updateOverlay(
+                                booth.studio.overlays,
+                                selectedOverlay.id,
+                                (o) =>
+                                  o.kind === 'brush' ? o : { ...o, scale: Number(e.target.value) },
                               ),
                             },
                           })
@@ -1911,10 +2496,13 @@ export function StudioEditorView() {
                             type: 'UPDATE_STUDIO',
                             studio: {
                               ...booth.studio,
-                              overlays: updateOverlay(booth.studio.overlays, selectedOverlay.id, (o) =>
-                                o.kind === 'brush'
-                                  ? o
-                                  : { ...o, rotationDeg: Number(e.target.value) },
+                              overlays: updateOverlay(
+                                booth.studio.overlays,
+                                selectedOverlay.id,
+                                (o) =>
+                                  o.kind === 'brush'
+                                    ? o
+                                    : { ...o, rotationDeg: Number(e.target.value) },
                               ),
                             },
                           })
@@ -1935,10 +2523,13 @@ export function StudioEditorView() {
                             type: 'UPDATE_STUDIO',
                             studio: {
                               ...booth.studio,
-                              overlays: updateOverlay(booth.studio.overlays, selectedOverlay.id, (o) =>
-                                o.kind === 'brush'
-                                  ? o
-                                  : { ...o, opacity: Number(e.target.value) },
+                              overlays: updateOverlay(
+                                booth.studio.overlays,
+                                selectedOverlay.id,
+                                (o) =>
+                                  o.kind === 'brush'
+                                    ? o
+                                    : { ...o, opacity: Number(e.target.value) },
                               ),
                             },
                           })
@@ -1960,7 +2551,7 @@ export function StudioEditorView() {
                       key={dpi}
                       type="button"
                       onClick={() => dispatch({ type: 'UPDATE_CONFIG', patch: { highResDpi: dpi } })}
-                      className="font-mono-tabular min-h-[36px] rounded-lg border px-2 text-xs font-bold"
+                      className="font-mono-tabular min-h-[36px] rounded-xl border px-2 text-xs font-bold"
                       style={{
                         backgroundColor:
                           booth.config.highResDpi === dpi ? 'var(--primary)' : 'var(--bg)',
@@ -1987,12 +2578,12 @@ export function StudioEditorView() {
                     data-testid={`export-btn-${item.format}`}
                     disabled={isExporting}
                     onClick={() => dispatch({ type: 'START_EXPORT', format: item.format })}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors hover:border-[var(--hivis)] disabled:opacity-40"
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--hivis)] active:scale-[0.99] disabled:opacity-40"
                     style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
                         style={{ backgroundColor: 'var(--surface-2)' }}
                       >
                         {item.kind === 'print' ? (
