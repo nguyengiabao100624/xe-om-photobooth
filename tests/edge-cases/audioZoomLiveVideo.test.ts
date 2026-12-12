@@ -10,6 +10,14 @@ import { shutterAudio, type BoothSoundKind } from '@/engine/audio/shutterSynth';
 import { computeSplitZoom } from '@/engine/camera/cameraManager';
 import { AR_CATEGORIES, AR_EFFECT_CATALOG, LIVE_FX_OPTIONS } from '@/engine/ar/arCatalog';
 import { SLOT_BORDER_CATALOG, SLOT_BORDER_SWATCHES } from '@/engine/compositor/slotBorders';
+import {
+  buildDecalElementsForLayout,
+  computeHexContrastRatio,
+  DECAL_EDGE_PATTERNS,
+  DECAL_LAYOUT_PRESETS,
+  DECAL_SIZE_PRESETS,
+  resolveDecalPixelSize,
+} from '@/engine/export/driverDecalMaker';
 
 interface RecordedGain {
   peak: number;
@@ -239,5 +247,20 @@ describe('V5 Audible Studio Audio Engine, Booth Zoom/Framing & Pick-Best 4/6/8 P
     expect(s.fsm.phase).toBe('studio_edit');
     expect(s.studio.layoutId).toBe('duo-1x2');
     expect(s.studio.selectedSlotIds).toEqual(['up1', 'up2']);
+
+    // Custom Decal Studio geometry, size clamping, 5 layouts (incl. 01-02-03 full-guide), 5 edge patterns & QR contrast
+    expect(DECAL_SIZE_PRESETS.length).toBe(6);
+    expect(DECAL_LAYOUT_PRESETS.length).toBe(5);
+    expect(DECAL_EDGE_PATTERNS.length).toBe(5);
+    const customBig = resolveDecalPixelSize('custom', 999, 999);
+    expect(customBig.width * customBig.height).toBeLessThanOrEqual(4_600_000);
+    expect(customBig.widthCm).toBe(40);
+    const landscape = resolveDecalPixelSize('landscape-18x12');
+    expect(landscape.width).toBeGreaterThan(landscape.height);
+    const fullGuide = buildDecalElementsForLayout('full-guide');
+    expect(fullGuide.steps.visible).toBe(true);
+    expect(fullGuide.featureStrip.visible).toBe(true);
+    expect(computeHexContrastRatio('#0f172a', '#ffffff')).toBeGreaterThan(15);
+    expect(computeHexContrastRatio('#ffffff', '#ffffff')).toBeCloseTo(1, 2);
   });
 });

@@ -542,10 +542,22 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await page.getByTestId('open-decal-btn').click();
     await expect(page.getByTestId('driver-decal-modal')).toBeVisible();
     await expect(page.getByTestId('decal-preview-img')).toBeVisible({ timeout: 10_000 });
-    // Cycle across all 5 Pro Decal Templates
+    // Cycle across all 5 Pro Decal Templates + test Full 01-02-03 Guide layout, Custom Size, Extra Text, Scale & Colors!
     for (const tpl of ['gold-racing', 'saigon-poster', 'night-cyan', 'minimal-white', 'hivis-street'] as const) {
       await page.getByTestId(`decal-tpl-${tpl}`).click();
     }
+    await page.getByTestId('decal-layout-full-guide').click();
+    await page.getByTestId('decal-edge-corner-brackets').click();
+    await page.getByTestId('decal-tab-content').click();
+    await expect(page.getByTestId('decal-headline-input')).toHaveValue(/KẸT XE CHÁN QUÁ\?|STUCK IN TRAFFIC\?/i);
+    await page.getByTestId('decal-add-extra-text-btn').click();
+    await page.getByTestId('decal-tab-position').click();
+    await page.getByTestId('decal-select-qr').click();
+    await page.getByTestId('decal-element-scale-slider').fill('0.64');
+    await page.getByTestId('decal-element-scale-slider').dispatchEvent('input');
+    await page.getByTestId('decal-tab-colors').click();
+    await page.getByTestId('decal-color-bgPrimary').fill('#f0fdf4');
+    await page.getByTestId('decal-tab-template').click();
     await page.waitForTimeout(350);
     await checkWcagAA(page, 'Driver Back-Decal Modal');
     await page.screenshot({

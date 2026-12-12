@@ -85,7 +85,7 @@ export function LandingPage() {
     let cancelled = false;
     void generateDriverDecalCanvas({
       targetUrl: 'https://xeomptb.io.vn/',
-      headline: locale === 'vi' ? 'CHỤP 4-CUT FREE' : 'FREE 4-CUT BOOTH',
+      headline: locale === 'vi' ? 'KẸT XE CHÁN QUÁ?' : 'STUCK IN TRAFFIC?',
       subline:
         locale === 'vi'
           ? 'Quét chụp ngay · Không tải app'
