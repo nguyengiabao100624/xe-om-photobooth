@@ -132,12 +132,14 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // 5. Mobile Booth with Live AR Face Prop (5* Helmet) + Ring Light + Check-In active!
+    // 5. Mobile Booth with Real 478-pt Live AR Face Prop (5* Helmet) + Ring Light + Check-In active!
     await page.getByTestId('hero-start-checkin').click();
     await enterDemoBooth(page);
     await page.getByTestId('booth-ar-prop-helmet').click();
-    await expect(page.getByTestId('ar-status-pill')).toBeVisible();
-    await page.waitForTimeout(350);
+    await expect(page.getByTestId('ar-status-pill')).toContainText(/AI FACE · [1-9]/, {
+      timeout: 15_000,
+    });
+    await page.waitForTimeout(300);
     await page.getByRole('tab', { name: /Đèn mặt|Ring Light/i }).click();
     await expect(page.getByTestId('toggle-shutter-flash')).toBeVisible();
     expect(await page.getByTestId('toggle-shutter-flash').count()).toBe(1);
@@ -161,10 +163,26 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // 7. Booth Live Zoom & Viewfinder Framing Ratio + Pick-Best 6->4 & Reorder Flow on Mobile 390x844!
+    // 7. Mobile Portrait 390x844 — Uncrushable Viewfinder Proof + 0.5x Wide + Framing Ratio + Zoom + Pick-Best!
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('tab', { name: /Khung bố cục|Layout/i }).click();
-    // Test Viewfinder Framing Ratio (1:1 Square) & Live Camera Zoom (1.8x) visibly alter preview!
+    await page.waitForTimeout(220);
+    const vfBoxWithLayoutOpen = await page.getByTestId('viewfinder-canvas').boundingBox();
+    expect(vfBoxWithLayoutOpen).not.toBeNull();
+    expect(
+      vfBoxWithLayoutOpen!.height,
+      'Mobile viewfinder MUST stay tall (>= 210px) when Khung bố cục panel is open',
+    ).toBeGreaterThanOrEqual(210);
+    await page.screenshot({
+      path: path.join(AUDIT_DIR, '05b-booth-layout-tab-open-mobile-390.png'),
+      fullPage: false,
+    });
+
+    // Test 0.5x Wide preset button on viewfinder
+    await page.getByTestId('viewfinder-zoom-0.5').click();
+    await page.waitForTimeout(200);
+
+    // Test Viewfinder Framing Ratio (1:1 Square) & Live Camera Zoom (1.9x) visibly alter preview!
     await page.getByTestId('booth-aspect-1:1').click();
     await page.waitForTimeout(220);
     const squareSize = await page.evaluate(() => {

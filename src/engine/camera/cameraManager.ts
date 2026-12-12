@@ -4,6 +4,57 @@ export interface CameraDeviceSummary {
   deviceId: string;
   label: string;
   facing: 'user' | 'environment' | 'unknown';
+  isUltraWideHint?: boolean;
+}
+
+export interface CameraHardwareCapabilities {
+  hwZoomSupported: boolean;
+  hwZoomMin: number;
+  hwZoomMax: number;
+  hwZoomStep: number;
+  hwZoomCurrent: number;
+  facing: 'user' | 'environment';
+  sameFacingLenses: CameraDeviceSummary[];
+  activeDeviceId: string | null;
+  sensorWidth: number;
+  sensorHeight: number;
+}
+
+export interface SplitZoomPlan {
+  /** Zoom level to send to hardware track.applyConstraints({ zoom }) */
+  opticalZoom: number;
+  /** Residual digital zoom [1.0, 2.5] to apply in WebGL/Canvas crop shader */
+  digitalZoom: number;
+  /** True when user asked for < hwZoomMin (e.g. 0.5x on a front lens whose browser HAL locks min=1.0) */
+  hitHardwareFloor: boolean;
+}
+
+/**
+ * Pure optical/digital zoom splitter:
+ * - Prioritizes real hardware optical zoom (including 0.5x/0.6x/0.8x ultra-wide when phone HAL exposes zoom.min < 1.0)
+ * - Layers crisp WebGL digital zoom only above hwZoomMax (or when hardware zoom is unavailable)
+ * - Never digitally shrinks below 1.0 (which would cause black bars or clamped edge smears)
+ */
+export function computeSplitZoom(
+  requestedZoom: number,
+  caps: Pick<CameraHardwareCapabilities, 'hwZoomSupported' | 'hwZoomMin' | 'hwZoomMax'>,
+): SplitZoomPlan {
+  const safeReq = Number.isFinite(requestedZoom) ? Math.min(2.5, Math.max(0.5, requestedZoom)) : 1.0;
+  if (caps.hwZoomSupported && caps.hwZoomMax > caps.hwZoomMin) {
+    const optical = Math.min(caps.hwZoomMax, Math.max(caps.hwZoomMin, safeReq));
+    const hitHardwareFloor = safeReq < caps.hwZoomMin - 0.01;
+    const residual = safeReq > caps.hwZoomMax ? Math.min(2.5, safeReq / caps.hwZoomMax) : 1.0;
+    return {
+      opticalZoom: Number(optical.toFixed(2)),
+      digitalZoom: Number(Math.max(1.0, residual).toFixed(3)),
+      hitHardwareFloor,
+    };
+  }
+  return {
+    opticalZoom: 1.0,
+    digitalZoom: Number(Math.min(2.5, Math.max(1.0, safeReq)).toFixed(3)),
+    hitHardwareFloor: safeReq < 0.99,
+  };
 }
 
 export interface CameraAcquisitionResult {
@@ -12,6 +63,7 @@ export interface CameraAcquisitionResult {
   devices: CameraDeviceSummary[];
   width: number;
   height: number;
+  capabilities: CameraHardwareCapabilities;
 }
 
 export class CameraAcquisitionError extends Error {
@@ -76,18 +128,44 @@ export function detectFacingFromLabel(label: string): 'user' | 'environment' | '
   return 'unknown';
 }
 
+export function detectWideLensHint(label: string): boolean {
+  const lower = label.toLowerCase();
+  return (
+    lower.includes('ultra') ||
+    lower.includes('0.5') ||
+    lower.includes('0.6') ||
+    lower.includes('wide') ||
+    lower.includes('góc rộng')
+  );
+}
+
+export const DEFAULT_CAMERA_CAPS: CameraHardwareCapabilities = {
+  hwZoomSupported: false,
+  hwZoomMin: 1.0,
+  hwZoomMax: 1.0,
+  hwZoomStep: 0.1,
+  hwZoomCurrent: 1.0,
+  facing: 'user',
+  sameFacingLenses: [],
+  activeDeviceId: null,
+  sensorWidth: 1280,
+  sensorHeight: 960,
+};
+
 /**
  * Production-hardened WebRTC Camera Manager:
  * - Enforces secure-context validation (HTTPS / localhost)
  * - Serializes acquire/switch calls to avoid race conditions
  * - Stops EVERY track on active stream BEFORE requesting a new stream (prevents iOS Safari black stream!)
- * - Automatic constraint fallback ladder: 1080p -> 720p -> 480p -> default video: true
+ * - Native 4:3 full-sensor constraint ladder (avoids Android 16:9 EIS crop so sitting close behind a rider stays wide!)
+ * - Hardware optical zoom (0.5x ultra-wide when exposed by phone HAL) + multi-lens same-facing switcher
  * - Monitors track 'ended' & 'mute' events + device hotplug
  */
 export class CameraManager {
   private activeStream: MediaStream | null = null;
   private activeDeviceId: string | null = null;
   private activeFacing: 'user' | 'environment' = 'user';
+  private activeCaps: CameraHardwareCapabilities = { ...DEFAULT_CAMERA_CAPS };
   private lock: Promise<void> = Promise.resolve();
   private onTrackLostCb: ((reason: CameraErrorKind, message: string) => void) | null = null;
 
@@ -101,6 +179,10 @@ export class CameraManager {
 
   public getActiveDeviceId(): string | null {
     return this.activeDeviceId;
+  }
+
+  public getHardwareCapabilities(): CameraHardwareCapabilities {
+    return this.activeCaps;
   }
 
   public isStreamAlive(): boolean {
@@ -149,10 +231,89 @@ export class CameraManager {
           deviceId: d.deviceId,
           label: d.label || `Camera ${idx + 1}`,
           facing: detectFacingFromLabel(d.label),
+          isUltraWideHint: detectWideLensHint(d.label),
         }));
     } catch {
       return [];
     }
+  }
+
+  private readTrackCapabilities(
+    videoTrack: MediaStreamTrack | undefined,
+    devices: CameraDeviceSummary[],
+    width: number,
+    height: number,
+  ): CameraHardwareCapabilities {
+    let hwZoomSupported = false;
+    let hwZoomMin = 1.0;
+    let hwZoomMax = 1.0;
+    let hwZoomStep = 0.1;
+    let hwZoomCurrent = 1.0;
+
+    if (videoTrack) {
+      try {
+        const rawCaps = (videoTrack.getCapabilities?.() ?? {}) as Record<string, unknown>;
+        const z = rawCaps.zoom as { min?: number; max?: number; step?: number } | undefined;
+        if (
+          z &&
+          typeof z.min === 'number' &&
+          typeof z.max === 'number' &&
+          Number.isFinite(z.min) &&
+          Number.isFinite(z.max) &&
+          z.max > z.min
+        ) {
+          hwZoomSupported = true;
+          hwZoomMin = Math.max(0.4, Number(z.min.toFixed(2)));
+          hwZoomMax = Math.min(10, Number(z.max.toFixed(2)));
+          hwZoomStep = typeof z.step === 'number' && z.step > 0 ? z.step : 0.1;
+          const rawSettings = (videoTrack.getSettings?.() ?? {}) as Record<string, unknown>;
+          hwZoomCurrent =
+            typeof rawSettings.zoom === 'number' && Number.isFinite(rawSettings.zoom)
+              ? Number(rawSettings.zoom.toFixed(2))
+              : 1.0;
+        }
+      } catch {
+        /* Older Safari/Firefox may not implement getCapabilities() */
+      }
+    }
+
+    const sameFacingLenses = devices.filter((d) => d.facing === this.activeFacing);
+    return {
+      hwZoomSupported,
+      hwZoomMin,
+      hwZoomMax,
+      hwZoomStep,
+      hwZoomCurrent,
+      facing: this.activeFacing,
+      sameFacingLenses: sameFacingLenses.length > 0 ? sameFacingLenses : devices,
+      activeDeviceId: this.activeDeviceId,
+      sensorWidth: width,
+      sensorHeight: height,
+    };
+  }
+
+  public async applyOpticalZoom(requestedZoom: number): Promise<SplitZoomPlan> {
+    const plan = computeSplitZoom(requestedZoom, this.activeCaps);
+    const videoTrack = this.activeStream?.getVideoTracks()[0];
+    if (videoTrack && this.activeCaps.hwZoomSupported && typeof videoTrack.applyConstraints === 'function') {
+      try {
+        await videoTrack.applyConstraints({
+          advanced: [{ zoom: plan.opticalZoom } as MediaTrackConstraintSet],
+        });
+        this.activeCaps = {
+          ...this.activeCaps,
+          hwZoomCurrent: plan.opticalZoom,
+        };
+      } catch {
+        // Fallback smoothly to WebGL digital zoom if driver rejects runtime zoom
+        return {
+          opticalZoom: 1.0,
+          digitalZoom: Number(Math.min(2.5, Math.max(1.0, requestedZoom)).toFixed(3)),
+          hitHardwareFloor: requestedZoom < 0.99,
+        };
+      }
+    }
+    return plan;
   }
 
   public async acquire(options?: {
@@ -197,8 +358,12 @@ export class CameraManager {
         ? { deviceId: { exact: targetDevice } }
         : { facingMode: { ideal: targetFacing } };
 
+      // Full native 4:3 sensor ladder FIRST!
+      // Smartphone camera sensors are physically 4:3; requesting 1920x1080 (16:9) triggers Android's
+      // video EIS crop (~1.25x accidental zoom-in). Native 4:3 maximizes true wide FOV behind the driver!
       const ladder: MediaStreamConstraints[] = [
-        { audio: false, video: { ...baseTarget, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+        { audio: false, video: { ...baseTarget, width: { ideal: 1440 }, height: { ideal: 1080 } } },
+        { audio: false, video: { ...baseTarget, width: { ideal: 1280 }, height: { ideal: 960 } } },
         { audio: false, video: { ...baseTarget, width: { ideal: 1280 }, height: { ideal: 720 } } },
         { audio: false, video: { ...baseTarget, width: { ideal: 640 }, height: { ideal: 480 } } },
         { audio: false, video: targetDevice ? { deviceId: { ideal: targetDevice } } : true },
@@ -259,25 +424,67 @@ export class CameraManager {
       }
 
       const devices = await this.enumerateVideoDevices();
+      const sensorW = settings.width ?? 1280;
+      const sensorH = settings.height ?? 960;
+      this.activeCaps = this.readTrackCapabilities(videoTrack, devices, sensorW, sensorH);
+
       return {
         stream,
         deviceId: this.activeDeviceId,
         devices,
-        width: settings.width ?? 1280,
-        height: settings.height ?? 720,
+        width: sensorW,
+        height: sensorH,
+        capabilities: this.activeCaps,
       };
     });
   }
 
+  /** Cleanly toggles Front <-> Back camera (never gets stuck cycling 4 rear lenses before reaching front!) */
   public async switchCamera(): Promise<CameraAcquisitionResult> {
+    const nextFacing: 'user' | 'environment' =
+      this.activeFacing === 'user' ? 'environment' : 'user';
     const devices = await this.enumerateVideoDevices();
+    const oppositeDevices = devices.filter((d) => d.facing === nextFacing);
+    if (oppositeDevices.length > 0) {
+      // Prefer a wide lens if labeled, otherwise the primary lens of that facing direction
+      const preferred =
+        oppositeDevices.find((d) => !d.label.toLowerCase().includes('tele')) ?? oppositeDevices[0]!;
+      return this.acquire({ deviceId: preferred.deviceId, facingMode: nextFacing });
+    }
     if (devices.length >= 2) {
       const currentIdx = devices.findIndex((d) => d.deviceId === this.activeDeviceId);
       const nextDevice = devices[(currentIdx + 1) % devices.length]!;
       return this.acquire({ deviceId: nextDevice.deviceId });
     }
-    const nextFacing = this.activeFacing === 'user' ? 'environment' : 'user';
     return this.acquire({ facingMode: nextFacing });
+  }
+
+  /** Cycles between multiple physical lenses on the SAME side (e.g., 1x main <-> 0.5x ultra-wide on Android) */
+  public async cycleSameFacingLens(): Promise<CameraAcquisitionResult | null> {
+    const devices = await this.enumerateVideoDevices();
+    const sameSide = devices.filter((d) => d.facing === this.activeFacing);
+    const pool = sameSide.length >= 2 ? sameSide : devices;
+    if (pool.length < 2) return null;
+    const currentIdx = pool.findIndex((d) => d.deviceId === this.activeDeviceId);
+    const nextLens = pool[(currentIdx + 1) % pool.length]!;
+    return this.acquire({ deviceId: nextLens.deviceId, facingMode: this.activeFacing });
+  }
+
+  /** Attempts to switch directly to an exposed ultra-wide / secondary lens on the same side */
+  public async selectWideLensForCurrentFacing(): Promise<CameraAcquisitionResult | null> {
+    const devices = await this.enumerateVideoDevices();
+    const sameSide = devices.filter((d) => d.facing === this.activeFacing);
+    if (sameSide.length < 2) return null;
+    const wideHint = sameSide.find((d) => d.isUltraWideHint && d.deviceId !== this.activeDeviceId);
+    if (wideHint) {
+      return this.acquire({ deviceId: wideHint.deviceId, facingMode: this.activeFacing });
+    }
+    // On many Android Camera2 HALs (Honor, Xiaomi, Samsung), index > 0 of same-facing is the ultra-wide lens
+    const otherLens = sameSide.find((d) => d.deviceId !== this.activeDeviceId);
+    if (otherLens) {
+      return this.acquire({ deviceId: otherLens.deviceId, facingMode: this.activeFacing });
+    }
+    return null;
   }
 }
 

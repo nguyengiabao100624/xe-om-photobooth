@@ -271,7 +271,7 @@ export interface BoothConfig {
   layoutId: LayoutId;
   captureMode: CaptureMode;
   pickBestExtraShots?: 2 | 4;
-  cameraZoom?: number; // [1.0, 2.5]
+  cameraZoom?: number; // [0.5, 2.5] (0.5x = hardware ultra-wide / full-sensor wide)
   viewfinderAspect?: ViewfinderAspect;
   countdownSeconds: CountdownSeconds;
   mirrorPreview: boolean;

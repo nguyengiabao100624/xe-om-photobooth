@@ -37,7 +37,11 @@ import type {
   StudioDocument,
 } from '@/core/types';
 import { shutterAudio } from '@/engine/audio/shutterSynth';
-import { CameraManager } from '@/engine/camera/cameraManager';
+import {
+  CameraManager,
+  DEFAULT_CAMERA_CAPS,
+  type CameraHardwareCapabilities,
+} from '@/engine/camera/cameraManager';
 import { composeStripCanvas } from '@/engine/compositor/stripCompositor';
 import { runStripExport, type ExportResult } from '@/engine/export/mediaExporter';
 import { darkroomVault, type StorageStatus } from '@/engine/storage/darkroomVault';
@@ -49,6 +53,8 @@ interface BoothStoreState {
   booth: BoothState;
   history: HistoryStack<StudioDocument>;
   cameraStream: MediaStream | null;
+  cameraCaps: CameraHardwareCapabilities;
+  digitalZoomFactor: number;
   lastExportResult: ExportResult | null;
   savedSessions: SavedSessionRecord[];
   checkInLogs: CheckInLogEntry[];
@@ -80,6 +86,8 @@ interface BoothStoreState {
   canUndoStudio: () => boolean;
   canRedoStudio: () => boolean;
   switchCamera: () => Promise<void>;
+  cycleCameraLens: () => Promise<void>;
+  setCameraZoomTarget: (zoom: number, opts?: { notifyWideFallback?: boolean }) => Promise<void>;
   saveCurrentToGallery: () => Promise<void>;
   logCurrentCheckIn: () => Promise<void>;
   reopenSavedSession: (record: SavedSessionRecord) => void;
@@ -139,7 +147,11 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
         }
         case 'STOP_CAMERA_HARDWARE': {
           cameraManager.stop();
-          set({ cameraStream: null });
+          set({
+            cameraStream: null,
+            cameraCaps: { ...DEFAULT_CAMERA_CAPS },
+            digitalZoomFactor: 1.0,
+          });
           break;
         }
         case 'REQUEST_CAMERA_HARDWARE': {
@@ -150,7 +162,11 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
           void cameraManager
             .acquire()
             .then((res) => {
-              set({ cameraStream: res.stream });
+              set({
+                cameraStream: res.stream,
+                cameraCaps: res.capabilities,
+                digitalZoomFactor: 1.0,
+              });
               get().dispatch({
                 type: 'CAMERA_READY',
                 requestId: reqId,
@@ -164,7 +180,11 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
                   ? (err.kind as BoothEvent extends { type: 'CAMERA_FAILED'; error: infer E } ? E : never)
                   : 'unknown';
               const msg = err instanceof Error ? err.message : 'Camera error';
-              set({ cameraStream: null });
+              set({
+                cameraStream: null,
+                cameraCaps: { ...DEFAULT_CAMERA_CAPS },
+                digitalZoomFactor: 1.0,
+              });
               get().dispatch({
                 type: 'CAMERA_FAILED',
                 requestId: reqId,
@@ -269,6 +289,8 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
     booth: initialBooth,
     history: createHistory(initialBooth.studio, 50),
     cameraStream: null,
+    cameraCaps: { ...DEFAULT_CAMERA_CAPS },
+    digitalZoomFactor: 1.0,
     lastExportResult: null,
     savedSessions: [],
     checkInLogs: [],
@@ -453,7 +475,19 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
       dispatch({ type: 'SWITCH_CAMERA_START' });
       try {
         const res = await cameraManager.switchCamera();
-        set({ cameraStream: res.stream });
+        set({
+          cameraStream: res.stream,
+          cameraCaps: res.capabilities,
+          digitalZoomFactor: 1.0,
+        });
+        // Auto-sync mirror: mirror ON for selfie front cam, OFF for rear cam so text isn't reversed!
+        dispatch({
+          type: 'UPDATE_CONFIG',
+          patch: {
+            mirrorPreview: res.capabilities.facing !== 'environment',
+            cameraZoom: 1.0,
+          },
+        });
         dispatch({ type: 'SWITCH_CAMERA_DONE', deviceId: res.deviceId, ok: true });
       } catch (err) {
         dispatch({
@@ -463,6 +497,131 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
           message: err instanceof Error ? err.message : 'Không thể đổi camera',
         });
       }
+    },
+
+    async cycleCameraLens() {
+      const { booth, dispatch, showToast } = get();
+      if (booth.fsm.phase !== 'preview' || booth.fsm.sourceMode !== 'camera' || booth.cameraSwitching) {
+        return;
+      }
+      dispatch({ type: 'SWITCH_CAMERA_START' });
+      try {
+        const res = await cameraManager.cycleSameFacingLens();
+        if (!res) {
+          dispatch({ type: 'SWITCH_CAMERA_DONE', deviceId: booth.activeCameraId, ok: true });
+          showToast(
+            booth.config.locale === 'vi'
+              ? 'Trình duyệt chỉ thấy 1 ống kính ở mặt camera này'
+              : 'Browser exposes only 1 lens on this camera side',
+          );
+          return;
+        }
+        set({
+          cameraStream: res.stream,
+          cameraCaps: res.capabilities,
+          digitalZoomFactor: 1.0,
+        });
+        dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: 1.0 } });
+        dispatch({ type: 'SWITCH_CAMERA_DONE', deviceId: res.deviceId, ok: true });
+        const idx = res.capabilities.sameFacingLenses.findIndex((d) => d.deviceId === res.deviceId);
+        const total = res.capabilities.sameFacingLenses.length;
+        showToast(
+          booth.config.locale === 'vi'
+            ? `Đã chuyển ống kính ${idx >= 0 ? `${idx + 1}/${total}` : ''}`.trim()
+            : `Switched lens ${idx >= 0 ? `${idx + 1}/${total}` : ''}`.trim(),
+        );
+      } catch (err) {
+        dispatch({
+          type: 'SWITCH_CAMERA_DONE',
+          deviceId: null,
+          ok: false,
+          message: err instanceof Error ? err.message : 'Không thể đổi ống kính',
+        });
+      }
+    },
+
+    async setCameraZoomTarget(zoom: number, opts?: { notifyWideFallback?: boolean }) {
+      const { booth, dispatch, cameraCaps, showToast } = get();
+      const clamped = Math.min(2.5, Math.max(0.5, Number.isFinite(zoom) ? zoom : 1.0));
+      const isLiveCam = booth.fsm.phase === 'preview' && booth.fsm.sourceMode === 'camera';
+
+      // When user explicitly requests ultra-wide (< 0.99x):
+      if (clamped < 0.99) {
+        // 1. If real hardware optical wide (< 1.0x) is supported on the active track, use it!
+        if (isLiveCam && cameraCaps.hwZoomSupported && cameraCaps.hwZoomMin < 0.99) {
+          const plan = await cameraManager.applyOpticalZoom(clamped);
+          set({
+            cameraCaps: cameraManager.getHardwareCapabilities(),
+            digitalZoomFactor: plan.digitalZoom,
+          });
+          dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: plan.opticalZoom } });
+          return;
+        }
+
+        // 2. If another physical lens (e.g. 0.5x ultra-wide rear/front) is exposed on the same facing side, switch to it!
+        if (
+          isLiveCam &&
+          cameraCaps.sameFacingLenses.length >= 2 &&
+          !booth.cameraSwitching &&
+          opts?.notifyWideFallback
+        ) {
+          dispatch({ type: 'SWITCH_CAMERA_START' });
+          try {
+            const switched = await cameraManager.selectWideLensForCurrentFacing();
+            if (switched) {
+              set({
+                cameraStream: switched.stream,
+                cameraCaps: switched.capabilities,
+                digitalZoomFactor: 1.0,
+              });
+              dispatch({ type: 'SWITCH_CAMERA_DONE', deviceId: switched.deviceId, ok: true });
+              dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: 0.5 } });
+              showToast(
+                booth.config.locale === 'vi'
+                  ? 'Đã chuyển sang ống kính góc rộng trên máy!'
+                  : 'Switched to secondary wide-angle lens!',
+              );
+              return;
+            }
+          } catch {
+            dispatch({ type: 'SWITCH_CAMERA_DONE', deviceId: booth.activeCameraId, ok: true });
+          }
+        }
+
+        // 3. Fallback when browser HAL locks front camera optical zoom at 1.0x:
+        //    Unlock MAXIMUM full-sensor uncropped field of view (3:4 portrait on phone / 4:3 landscape)
+        //    so ZERO percent of the sensor is cropped away!
+        const isPortraitPhone =
+          typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+        const widestAspect = isPortraitPhone ? '3:4' : '4:3';
+        set({ digitalZoomFactor: 1.0 });
+        dispatch({
+          type: 'UPDATE_CONFIG',
+          patch: { cameraZoom: 0.5, viewfinderAspect: widestAspect },
+        });
+        if (opts?.notifyWideFallback) {
+          showToast(
+            booth.config.locale === 'vi'
+              ? isPortraitPhone
+                ? 'Đã mở góc rộng toàn cảm biến 3:4 (Chrome khóa lens 0.5× cam trước — bấm lật cam sau nếu máy hỗ trợ 0.5×)'
+                : 'Đã mở góc rộng tối đa cảm biến (không cắt khung)'
+              : 'Max full-sensor wide framing enabled (browser locks 0.5× optical front lens)',
+          );
+        }
+        return;
+      }
+
+      // Standard >= 1.0x zoom: split cleanly between hardware optical zoom + WebGL digital zoom
+      if (isLiveCam) {
+        const plan = await cameraManager.applyOpticalZoom(clamped);
+        set({
+          cameraCaps: cameraManager.getHardwareCapabilities(),
+          digitalZoomFactor: plan.digitalZoom,
+        });
+      } else {
+        set({ digitalZoomFactor: Math.max(1.0, clamped) });
+      }
+      dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: clamped } });
     },
 
     async saveCurrentToGallery() {

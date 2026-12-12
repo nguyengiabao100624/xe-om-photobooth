@@ -59,44 +59,16 @@ import { StickerThumb } from '@/ui/components/StickerThumb';
 
 type BoothQuickPanel = 'none' | 'ar' | 'checkin' | 'filter' | 'layout' | 'light';
 
-const COUNTDOWN_OPTIONS: CountdownSeconds[] = [0, 1, 3, 5, 10];
+const QUICK_COUNTDOWN_OPTIONS: CountdownSeconds[] = [0, 1, 3, 5];
+const QUICK_ZOOM_STEPS = [0.5, 1.0, 1.5, 2.0] as const;
 const VIEWFINDER_ASPECT_OPTIONS: Array<{ id: ViewfinderAspect; vi: string; en: string }> = [
-  { id: '4:3', vi: '4:3 Chuẩn', en: '4:3 Classic' },
   { id: '3:4', vi: '3:4 Dọc', en: '3:4 Portrait' },
+  { id: '4:3', vi: '4:3 Chuẩn', en: '4:3 Classic' },
   { id: '1:1', vi: '1:1 Vuông', en: '1:1 Square' },
   { id: '16:9', vi: '16:9 Rộng', en: '16:9 Wide' },
 ];
 
-function mapFacesToCroppedViewport(
-  faces: readonly DetectedFaceAnchors[],
-  srcW: number,
-  srcH: number,
-  targetAspect: number,
-  zoom: number,
-): DetectedFaceAnchors[] {
-  const safeZoom = Math.min(2.5, Math.max(1.0, zoom));
-  const srcAspect = srcW / Math.max(1, srcH);
-  const scaleX = (srcAspect > targetAspect ? targetAspect / srcAspect : 1.0) / safeZoom;
-  const scaleY = (srcAspect < targetAspect ? srcAspect / targetAspect : 1.0) / safeZoom;
-  if (Math.abs(scaleX - 1) < 0.001 && Math.abs(scaleY - 1) < 0.001) {
-    return faces as DetectedFaceAnchors[];
-  }
-  const mx = (v: number) => (v - 0.5) / scaleX + 0.5;
-  const my = (v: number) => (v - 0.5) / scaleY + 0.5;
-  return faces.map((f) => ({
-    ...f,
-    eyeCenterX: mx(f.eyeCenterX),
-    eyeCenterY: my(f.eyeCenterY),
-    foreheadX: mx(f.foreheadX),
-    foreheadY: my(f.foreheadY),
-    leftCheekX: mx(f.leftCheekX),
-    leftCheekY: my(f.leftCheekY),
-    rightCheekX: mx(f.rightCheekX),
-    rightCheekY: my(f.rightCheekY),
-    faceWidthNorm: f.faceWidthNorm / scaleX,
-    faceHeightNorm: f.faceHeightNorm / scaleY,
-  }));
-}
+let didAutoSelectPortraitAspect = false;
 const RING_OPTIONS: RingLightPresetId[] = [
   'off',
   'daylight-5600k',
@@ -127,8 +99,11 @@ const POSE_COACH_EN = [
 export function CaptureBoothView() {
   const booth = useBoothStore((s) => s.booth);
   const cameraStream = useBoothStore((s) => s.cameraStream);
+  const cameraCaps = useBoothStore((s) => s.cameraCaps);
   const dispatch = useBoothStore((s) => s.dispatch);
   const switchCamera = useBoothStore((s) => s.switchCamera);
+  const cycleCameraLens = useBoothStore((s) => s.cycleCameraLens);
+  const setCameraZoomTarget = useBoothStore((s) => s.setCameraZoomTarget);
   const showToast = useBoothStore((s) => s.showToast);
 
   const locale = booth.config.locale;
@@ -152,10 +127,27 @@ export function CaptureBoothView() {
   const [faceEngineStatus, setFaceEngineStatus] = useState<FaceEngineStatus>(faceArEngine.status);
   const [faceLockCount, setFaceLockCount] = useState(0);
   const [showGrid, setShowGrid] = useState(false);
-  const [showPoseCoach, setShowPoseCoach] = useState(true);
+  const [showPoseCoach, setShowPoseCoach] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 640,
+  );
   const [manualPoseOffset, setManualPoseOffset] = useState(0);
 
-  // Silently pre-warm AI 478-pt model on idle so enabling AR props is instant & zero-lag!
+  // On portrait mobile phones (like Honor Magic 5 Pro held vertically behind a driver),
+  // default to 3:4 full-sensor portrait framing so the camera NEVER crops away 58% of vertical FOV!
+  useEffect(() => {
+    if (
+      !didAutoSelectPortraitAspect &&
+      typeof window !== 'undefined' &&
+      window.innerWidth < 768 &&
+      window.innerHeight > window.innerWidth &&
+      booth.config.viewfinderAspect === '4:3'
+    ) {
+      didAutoSelectPortraitAspect = true;
+      dispatch({ type: 'UPDATE_CONFIG', patch: { viewfinderAspect: '3:4' } });
+    }
+  }, [booth.config.viewfinderAspect, dispatch]);
+
+  // Silently pre-warm AI 478-pt model on idle (no-op until AR prop enabled)
   useEffect(() => {
     faceArEngine.prewarmIdle();
   }, []);
@@ -163,9 +155,13 @@ export function CaptureBoothView() {
   useEffect(() => {
     activeArPropRef.current = activeArProp;
     if (activeArProp !== 'none') {
-      setFaceEngineStatus('loading');
-      void faceArEngine.ensureReady().then((st) => setFaceEngineStatus(st));
+      faceArEngine.resetTracking();
+      setFaceEngineStatus(faceArEngine.status === 'ready' ? 'ready' : 'loading');
+      void faceArEngine
+        .ensureReady(faceArEngine.status === 'error')
+        .then((st) => setFaceEngineStatus(st));
     } else {
+      faceArEngine.resetTracking();
       latestFacesRef.current = [];
       setFaceLockCount(0);
       const ov = arOverlayCanvasRef.current;
@@ -282,32 +278,37 @@ export function CaptureBoothView() {
       }
 
       if (activeSource) {
-        const camZoom = latest.config.cameraZoom ?? 1.0;
+        const storeSnapshot = useBoothStore.getState();
+        const digitalZoom =
+          sourceMode === 'camera'
+            ? Math.max(1.0, storeSnapshot.digitalZoomFactor)
+            : Math.max(1.0, latest.config.cameraZoom ?? 1.0);
         const targetAspect = getViewfinderAspectRatio(latest.config.viewfinderAspect);
-        renderer.renderFrame(activeSource, latest.studio.filter, mirror, now, camZoom, targetAspect);
+        renderer.renderFrame(activeSource, latest.studio.filter, mirror, now, digitalZoom, targetAspect);
         if (!markedReady) {
           markedReady = true;
           setRenderReady(true);
         }
 
-        // Real-time 478-point AI Face Landmark AR Prop overlay (exact zoom & aspect aligned!)
+        // Real-time 478-point AI Face Landmark AR Prop overlay — detected directly in exact screen-space viewport!
         const propId = activeArPropRef.current;
         const ovCanvas = arOverlayCanvasRef.current;
-        const mappedFaces = mapFacesToCroppedViewport(
-          latestFacesRef.current,
-          srcW,
-          srcH,
-          targetAspect,
-          camZoom,
-        );
         if (propId !== 'none' && ovCanvas) {
           if (ovCanvas.width !== canvas.width || ovCanvas.height !== canvas.height) {
             ovCanvas.width = canvas.width || srcW;
             ovCanvas.height = canvas.height || srcH;
           }
-          if (now - lastArDetectAt > 95) {
+          if (now - lastArDetectAt > 75) {
             lastArDetectAt = now;
-            const faces = faceArEngine.detectOnSource(activeSource, srcW, srcH, true);
+            const faces = faceArEngine.detectOnViewport(
+              activeSource,
+              srcW,
+              srcH,
+              targetAspect,
+              digitalZoom,
+              mirror,
+              true,
+            );
             latestFacesRef.current = faces;
             if (faces.length !== lastReportedFaceCount) {
               lastReportedFaceCount = faces.length;
@@ -319,11 +320,11 @@ export function CaptureBoothView() {
             ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
             drawArFacePropsOnCanvas(
               ovCtx,
-              mappedFaces,
+              latestFacesRef.current,
               propId,
               ovCanvas.width,
               ovCanvas.height,
-              mirror,
+              false,
               now,
             );
           }
@@ -347,7 +348,7 @@ export function CaptureBoothView() {
               const crop = computeCoverCrop(srcW, srcH, mini.width, mini.height, {
                 offsetX: 0,
                 offsetY: 0,
-                zoom: camZoom,
+                zoom: digitalZoom,
               });
               if (mirror) {
                 mctx.translate(mini.width, 0);
@@ -364,15 +365,15 @@ export function CaptureBoothView() {
                 mini.width,
                 mini.height,
               );
-              if (propId !== 'none' && mappedFaces.length > 0) {
+              if (propId !== 'none' && latestFacesRef.current.length > 0) {
                 mctx.setTransform(1, 0, 0, 1, 0, 0);
                 drawArFacePropsOnCanvas(
                   mctx,
-                  mappedFaces,
+                  latestFacesRef.current,
                   propId,
                   mini.width,
                   mini.height,
-                  mirror,
+                  false,
                   now,
                 );
               }
@@ -401,7 +402,8 @@ export function CaptureBoothView() {
   // Shutter frame capture callback invoked by FSM effect — bakes live AR Face Props cleanly!
   const captureCurrentFrame = useCallback(
     (shotIndex: number) => {
-      const latest = useBoothStore.getState().booth;
+      const storeSnap = useBoothStore.getState();
+      const latest = storeSnap.booth;
       const mirror = latest.config.mirrorPreview;
       shotCounterRef.current = shotIndex + 1;
 
@@ -425,7 +427,10 @@ export function CaptureBoothView() {
             ? source.height
             : 720;
 
-      const camZoom = latest.config.cameraZoom ?? 1.0;
+      const digitalZoom =
+        sourceMode === 'camera'
+          ? Math.max(1.0, storeSnap.digitalZoomFactor)
+          : Math.max(1.0, latest.config.cameraZoom ?? 1.0);
       const targetAspect = getViewfinderAspectRatio(latest.config.viewfinderAspect);
       const maxEdge = 1440;
       const outW =
@@ -450,7 +455,7 @@ export function CaptureBoothView() {
           const crop = computeCoverCrop(rawW, rawH, outW, outH, {
             offsetX: 0,
             offsetY: 0,
-            zoom: camZoom,
+            zoom: digitalZoom,
           });
           ctx.save();
           if (mirror) {
@@ -460,24 +465,25 @@ export function CaptureBoothView() {
           ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, outW, outH);
           ctx.restore();
 
-          // Bake live AI-tracked AR Face Prop directly into the zoomed & aspect-framed high-res capture!
+          // Bake live AI-tracked AR Face Prop directly in exact screen-space viewport coordinates!
           if (activeArPropRef.current !== 'none') {
-            const freshFaces = faceArEngine.detectOnSource(source, rawW, rawH, false);
-            const rawFaces = freshFaces.length > 0 ? freshFaces : latestFacesRef.current;
-            const facesToDraw = mapFacesToCroppedViewport(
-              rawFaces,
+            const freshFaces = faceArEngine.detectOnViewport(
+              source,
               rawW,
               rawH,
               targetAspect,
-              camZoom,
+              digitalZoom,
+              mirror,
+              false,
             );
+            const facesToDraw = freshFaces.length > 0 ? freshFaces : latestFacesRef.current;
             drawArFacePropsOnCanvas(
               ctx,
               facesToDraw,
               activeArPropRef.current,
               outW,
               outH,
-              mirror,
+              false,
               performance.now(),
             );
           }
@@ -620,14 +626,19 @@ export function CaptureBoothView() {
       )}
 
       {/* Main auto-fit cockpit container */}
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 px-3 py-2 sm:px-5 sm:py-3 md:grid md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] md:gap-4">
-        {/* CENTER VIEWFINDER — Dynamic True Optical Framing Ratio (4:3 · 3:4 · 1:1 · 16:9) + Live Zoom! */}
-        <div className="relative flex h-full min-h-0 flex-1 flex-col items-center justify-center md:col-span-7 lg:col-span-8">
+      <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-1.5 px-2.5 py-1.5 sm:gap-2 sm:px-5 sm:py-3 md:grid md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] md:gap-4">
+        {/* CENTER VIEWFINDER — Uncrushable tall mobile stage + True Optical Framing Ratio (3:4 · 4:3 · 1:1 · 16:9) + 0.5x Wide! */}
+        <div className="relative flex min-h-[235px] flex-1 flex-col items-center justify-center md:col-span-7 md:h-full md:min-h-0 lg:col-span-8">
           <div
+            data-testid="viewfinder-stage"
             className={`relative flex ${viewfinderAspectClass} max-h-full max-w-full items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200`}
             style={{
-              width: viewfinderAspect === '3:4' ? 'auto' : 'min(100%, 760px)',
-              height: viewfinderAspect === '3:4' ? '100%' : 'auto',
+              width:
+                viewfinderAspect === '3:4' || viewfinderAspect === '1:1'
+                  ? 'auto'
+                  : 'min(100%, 760px)',
+              height:
+                viewfinderAspect === '3:4' || viewfinderAspect === '1:1' ? '100%' : 'auto',
               backgroundColor: '#07080b',
               borderColor:
                 booth.config.ringLight === 'off' ? 'var(--border)' : ringSpec.colorHex,
@@ -783,71 +794,96 @@ export function CaptureBoothView() {
                     <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-white/40" />
                   </div>
 
-                  {/* Top Optical Telemetry + AR Face Lock + Check-In Pill */}
-                  <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <div className="flex items-center gap-1.5 rounded-full bg-black/72 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
-                        <span
-                          className="animate-live-dot h-1.5 w-1.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              sourceMode === 'demo' ? 'var(--hivis)' : 'var(--accent)',
-                          }}
-                        />
-                        <span className="font-mono-tabular">
-                          {sourceMode === 'demo' ? 'DEMO' : 'LIVE'} · {layoutMeta.cols}×
-                          {layoutMeta.rows}
-                        </span>
-                      </div>
-
-                      {activeArProp !== 'none' && (
-                        <div
-                          data-testid="ar-status-pill"
-                          className="flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
-                        >
-                          <MagicWand size={11} weight="fill" style={{ color: 'var(--hivis)' }} />
+                  {/* Top Optical Telemetry + Honest AR Face Lock + Check-In Pill (stacked cleanly so ZERO overlap on narrow 3:4!) */}
+                  <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-1.5">
+                    <div className="flex min-w-0 flex-col items-start gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1 rounded-full bg-black/68 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
+                          <span
+                            className="animate-live-dot h-1.5 w-1.5 rounded-full"
+                            style={{
+                              backgroundColor:
+                                sourceMode === 'demo' ? 'var(--hivis)' : 'var(--accent)',
+                            }}
+                          />
                           <span className="font-mono-tabular">
-                            {faceEngineStatus === 'loading'
-                              ? locale === 'vi'
-                                ? 'Nạp AI...'
-                                : 'Loading AI...'
-                              : faceLockCount > 0
-                                ? `AI FACE · ${faceLockCount}`
-                                : locale === 'vi'
-                                  ? 'AI AR'
-                                  : 'AI AR'}
+                            {sourceMode === 'demo' ? 'DEMO' : 'LIVE'} · {layoutMeta.cols}×
+                            {layoutMeta.rows}
                           </span>
                         </div>
-                      )}
-                    </div>
 
-                    <div className="pointer-events-auto flex items-center gap-1">
+                        {activeArProp !== 'none' &&
+                          (faceEngineStatus === 'error' ? (
+                            <button
+                              type="button"
+                              data-testid="ar-status-pill"
+                              onClick={() => {
+                                setFaceEngineStatus('loading');
+                                void faceArEngine
+                                  .ensureReady(true)
+                                  .then((st) => setFaceEngineStatus(st));
+                              }}
+                              className="pointer-events-auto flex shrink-0 items-center gap-1 rounded-full bg-rose-600/90 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
+                            >
+                              <MagicWand size={10} weight="fill" />
+                              <span>{locale === 'vi' ? 'Thử lại AI' : 'Retry AI'}</span>
+                            </button>
+                          ) : (
+                            <div
+                              data-testid="ar-status-pill"
+                              className="flex shrink-0 items-center gap-1 rounded-full bg-black/72 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md"
+                            >
+                              <MagicWand
+                                size={10}
+                                weight="fill"
+                                className="shrink-0"
+                                style={{
+                                  color: faceLockCount > 0 ? '#34d399' : 'var(--hivis)',
+                                }}
+                              />
+                              <span className="font-mono-tabular whitespace-nowrap">
+                                {faceEngineStatus === 'loading'
+                                  ? locale === 'vi'
+                                    ? 'Nạp AI...'
+                                    : 'Loading AI...'
+                                  : faceLockCount > 0
+                                    ? `AI FACE · ${faceLockCount}`
+                                    : locale === 'vi'
+                                      ? 'Tìm mặt...'
+                                      : 'Find face...'}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+
                       {booth.studio.checkIn.enabled && (
                         <div
-                          className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-sm"
+                          className="flex max-w-[140px] items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-sm sm:max-w-none"
                           style={{ backgroundColor: activeCheckInSpec.badgeBgHex }}
                           data-testid="viewfinder-checkin-pill"
                         >
-                          <Clock size={11} weight="bold" aria-hidden="true" />
-                          <span>
+                          <Clock size={10} weight="bold" className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">
                             {locale === 'vi'
                               ? activeCheckInSpec.labelVi
                               : activeCheckInSpec.labelEn}
                           </span>
                         </div>
                       )}
+                    </div>
 
+                    <div className="pointer-events-auto flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setShowGrid((g) => !g)}
                         aria-label={locale === 'vi' ? 'Bật/tắt lưới 1/3' : 'Toggle grid'}
                         title={locale === 'vi' ? 'Lưới căn góc 1/3' : 'Rule of thirds grid'}
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-colors hover:bg-black/85"
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/62 text-white backdrop-blur-md transition-colors hover:bg-black/85"
                         style={{
                           color: showGrid ? 'var(--hivis)' : '#ffffff',
                         }}
                       >
-                        <GridFour size={13} weight={showGrid ? 'fill' : 'regular'} />
+                        <GridFour size={12} weight={showGrid ? 'fill' : 'regular'} />
                       </button>
 
                       <button
@@ -855,46 +891,103 @@ export function CaptureBoothView() {
                         onClick={() => setShowPoseCoach((p) => !p)}
                         aria-label={locale === 'vi' ? 'Bật/tắt gợi ý tạo dáng' : 'Toggle pose coach'}
                         title={locale === 'vi' ? 'Gợi ý tạo dáng' : 'Pose coach'}
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-md transition-colors hover:bg-black/85"
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-black/62 text-white backdrop-blur-md transition-colors hover:bg-black/85"
                         style={{
                           color: showPoseCoach ? 'var(--hivis)' : '#ffffff',
                         }}
                       >
-                        <Smiley size={13} weight={showPoseCoach ? 'fill' : 'regular'} />
+                        <Smiley size={12} weight={showPoseCoach ? 'fill' : 'regular'} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Interactive Floating Quick Zoom Pill (1.0× / 1.5× / 2.0×) + Clickable Pose Coach */}
+                  {/* Camera-Grade Bottom Bar: 0.5× Wide / 1× / 1.5× / 2× + Multi-Lens Switch + Framing Ratio + Optional Pose Coach */}
                   {!isShooting && (
-                    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        data-testid="viewfinder-quick-zoom-btn"
-                        onClick={() => {
-                          const steps = [1.0, 1.35, 1.75, 2.2];
-                          const next = steps.find((z) => z > cameraZoom + 0.05) ?? 1.0;
-                          dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: next } });
-                        }}
-                        title={locale === 'vi' ? 'Bấm để phóng to/thu nhỏ ống kính (1×–2.2×)' : 'Tap to cycle camera zoom'}
-                        className="font-mono-tabular pointer-events-auto rounded-full border border-white/25 bg-black/72 px-3 py-1 text-xs font-bold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-105 active:scale-95"
-                      >
-                        {cameraZoom.toFixed(1)}× · {viewfinderAspect}
-                      </button>
-
+                    <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col items-center gap-1.5">
                       {showPoseCoach && (
                         <motion.button
                           type="button"
                           key={poseText}
-                          initial={{ opacity: 0, y: 8 }}
+                          initial={{ opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           onClick={() => setManualPoseOffset((n) => (n + 1) % POSE_COACH_VI.length)}
-                          className="pointer-events-auto mx-auto rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-[1.03] active:scale-95"
+                          className="pointer-events-auto rounded-full bg-black/68 px-3 py-1 text-center text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-transform hover:scale-[1.03] active:scale-95"
                           title={locale === 'vi' ? 'Bấm để đổi gợi ý tạo dáng' : 'Tap for next pose idea'}
                         >
                           {poseText}
                         </motion.button>
                       )}
+
+                      <div className="flex w-full items-center justify-between gap-1">
+                        {/* Segmented 0.5× / 1× / 1.5× / 2× Optical & Wide Zoom Control */}
+                        <div
+                          className="pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-full border border-white/20 bg-black/68 p-0.5 shadow-lg backdrop-blur-md"
+                          role="group"
+                          aria-label={locale === 'vi' ? 'Mức zoom ống kính' : 'Camera zoom presets'}
+                        >
+                          {QUICK_ZOOM_STEPS.map((z) => {
+                            const active = Math.abs(cameraZoom - z) < 0.16;
+                            return (
+                              <button
+                                key={z}
+                                type="button"
+                                data-testid={`viewfinder-zoom-${z}`}
+                                onClick={() =>
+                                  void setCameraZoomTarget(z, { notifyWideFallback: z < 0.99 })
+                                }
+                                className="font-mono-tabular min-h-[24px] rounded-full px-1.5 text-[10px] font-bold transition-all active:scale-95"
+                                style={{
+                                  backgroundColor: active ? 'var(--hivis)' : 'transparent',
+                                  color: active ? 'var(--hivis-ink)' : '#ffffff',
+                                }}
+                              >
+                                {z === 0.5 ? '0.5×' : z === 1.0 ? '1×' : `${z}×`}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+                          {sourceMode === 'camera' && cameraCaps.sameFacingLenses.length >= 2 && (
+                            <button
+                              type="button"
+                              data-testid="viewfinder-lens-switch-btn"
+                              disabled={booth.cameraSwitching}
+                              onClick={() => void cycleCameraLens()}
+                              className="font-mono-tabular min-h-[24px] rounded-full border border-white/25 bg-black/68 px-2 text-[10px] font-bold text-white shadow-md backdrop-blur-md transition-transform active:scale-95 disabled:opacity-40"
+                              title={
+                                locale === 'vi'
+                                  ? 'Chuyển giữa các ống kính (góc rộng 0.5× / cam chính)'
+                                  : 'Cycle physical lenses on this side'
+                              }
+                            >
+                              {locale === 'vi' ? 'Ống kính' : 'Lens'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            data-testid="viewfinder-quick-zoom-btn"
+                            onClick={() => {
+                              const order: ViewfinderAspect[] = ['3:4', '4:3', '1:1', '16:9'];
+                              const nextAspect =
+                                order[(order.indexOf(viewfinderAspect) + 1) % order.length]!;
+                              dispatch({
+                                type: 'UPDATE_CONFIG',
+                                patch: { viewfinderAspect: nextAspect },
+                              });
+                            }}
+                            title={
+                              locale === 'vi'
+                                ? 'Bấm để đổi tỷ lệ khung ngắm (3:4 · 4:3 · 1:1 · 16:9)'
+                                : 'Tap to cycle framing ratio'
+                            }
+                            className="font-mono-tabular min-h-[24px] rounded-full border border-white/25 bg-black/68 px-2 text-[10px] font-bold text-white shadow-md backdrop-blur-md transition-transform active:scale-95"
+                          >
+                            {viewfinderAspect}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -988,14 +1081,14 @@ export function CaptureBoothView() {
           </div>
         </div>
 
-        {/* CONTROL DOCK — ZERO HIDDEN CONTROLS! 3x2 visible grid on ALL viewports (mouse & touch friendly!) */}
+        {/* CONTROL DOCK — Compact, bounded mobile tray so viewfinder ALWAYS stays tall & uncrushable! */}
         <aside
-          className="flex shrink-0 flex-col gap-2 pb-safe md:col-span-5 md:h-full md:justify-between md:overflow-hidden md:rounded-2xl md:border md:p-3 lg:col-span-4 lg:p-3.5"
+          className="flex shrink-0 flex-col gap-1.5 pb-safe md:col-span-5 md:h-full md:justify-between md:gap-2 md:overflow-hidden md:rounded-2xl md:border md:p-3 lg:col-span-4 lg:p-3.5"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
         >
-          <div className="flex flex-col gap-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
+          <div className="flex flex-col gap-1.5 md:min-h-0 md:flex-1 md:gap-2 md:overflow-y-auto">
             {/* ALL 5 Booth Setting Tabs 100% Visible At Once with FULL labels (ZERO cutoff / ZERO ellipsis!) */}
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Booth settings">
+            <div className="flex flex-wrap gap-1 sm:gap-1.5" role="tablist" aria-label="Booth settings">
               {[
                 {
                   id: 'ar' as const,
@@ -1038,14 +1131,14 @@ export function CaptureBoothView() {
                     aria-selected={open}
                     disabled={isShooting}
                     onClick={() => setQuickPanel(open ? 'none' : tab.id)}
-                    className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-all duration-200 active:scale-[0.97] disabled:opacity-40 sm:text-xs"
+                    className="flex min-h-[30px] items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-bold transition-all duration-200 active:scale-[0.97] disabled:opacity-40 sm:min-h-[34px] sm:px-2.5 sm:text-xs"
                     style={{
                       backgroundColor: open ? 'var(--hivis)' : 'var(--bg)',
                       color: open ? 'var(--hivis-ink)' : 'var(--ink)',
                       borderColor: open ? 'var(--hivis)' : 'var(--border)',
                     }}
                   >
-                    <Icon size={14} weight={open ? 'fill' : 'regular'} className="shrink-0" aria-hidden="true" />
+                    <Icon size={13} weight={open ? 'fill' : 'regular'} className="shrink-0" aria-hidden="true" />
                     <span className="whitespace-nowrap">{tab.label}</span>
                     {tab.activeBadge && !open && (
                       <span
@@ -1058,17 +1151,17 @@ export function CaptureBoothView() {
               })}
             </div>
 
-            {/* Always-Visible Quick Action Strip: Upload + Pick-Best (Shoot Extra -> Pick Favorite) + Quick Timer */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
+            {/* Always-Visible Quick Action Strip: Upload + Pick-Best (Shoot Extra -> Pick Favorite) + Unified Timer */}
+            <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+              <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
                   disabled={isShooting}
                   onClick={() => uploadInputRef.current?.click()}
-                  className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-colors hover:border-[var(--primary)] disabled:opacity-40"
+                  className="flex min-h-[30px] items-center gap-1 rounded-full border px-2 text-[11px] font-bold transition-colors hover:border-[var(--primary)] disabled:opacity-40 sm:min-h-[32px] sm:px-2.5 sm:text-xs"
                   style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--ink)' }}
                 >
-                  <ImageIcon size={14} weight="bold" style={{ color: 'var(--primary)' }} aria-hidden="true" />
+                  <ImageIcon size={13} weight="bold" style={{ color: 'var(--primary)' }} aria-hidden="true" />
                   <span>{locale === 'vi' ? 'Tải ảnh' : 'Upload'}</span>
                 </button>
 
@@ -1101,7 +1194,7 @@ export function CaptureBoothView() {
                       ? 'Đổi nhanh chế độ: Đúng số ô → Chụp dư +2 chọn đẹp → Chụp dư +4 chọn đẹp'
                       : 'Cycle capture count: Exact → Shoot +2 Pick Best → Shoot +4 Pick Best'
                   }
-                  className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-all active:scale-[0.97] disabled:opacity-40"
+                  className="flex min-h-[30px] items-center gap-1 rounded-full border px-2 text-[11px] font-bold transition-all active:scale-[0.97] disabled:opacity-40 sm:min-h-[32px] sm:px-2.5 sm:text-xs"
                   style={{
                     backgroundColor:
                       booth.config.captureMode === 'pick-best' ? 'var(--hivis-soft)' : 'var(--bg)',
@@ -1111,7 +1204,7 @@ export function CaptureBoothView() {
                       booth.config.captureMode === 'pick-best' ? 'var(--hivis)' : 'var(--border)',
                   }}
                 >
-                  <Sliders size={13} weight="bold" aria-hidden="true" />
+                  <Sliders size={12} weight="bold" aria-hidden="true" />
                   <span>
                     {booth.config.captureMode === 'pick-best'
                       ? locale === 'vi'
@@ -1125,18 +1218,19 @@ export function CaptureBoothView() {
               </div>
 
               <div className="flex items-center gap-1">
-                <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
-                {([0, 3, 5] as const).map((sec) => {
+                <Timer size={13} style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                {QUICK_COUNTDOWN_OPTIONS.map((sec) => {
                   const active = booth.config.countdownSeconds === sec;
                   return (
                     <button
                       key={sec}
                       type="button"
                       disabled={isShooting}
+                      data-testid={`countdown-opt-${sec}`}
                       onClick={() =>
                         dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
                       }
-                      className="font-mono-tabular min-h-[28px] min-w-[30px] rounded-full border px-2 text-[11px] font-bold transition-colors"
+                      className="font-mono-tabular min-h-[26px] min-w-[28px] rounded-full border px-1.5 text-[10px] font-bold transition-colors sm:min-h-[28px] sm:min-w-[30px] sm:px-2 sm:text-[11px]"
                       style={{
                         backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                         color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1211,10 +1305,11 @@ export function CaptureBoothView() {
               </div>
             )}
 
-            {/* Active Quick-Tray — Full visible wrapping grids (ZERO unscrollable horizontal cutoff!) */}
+            {/* Active Quick-Tray — Bounded scrollable height on mobile so viewfinder NEVER collapses! */}
             {quickPanel !== 'none' && (
               <div
-                className="rounded-2xl border p-2.5"
+                data-testid="booth-quick-tray"
+                className="max-h-[156px] overflow-y-auto overscroll-contain rounded-2xl border p-2 sm:max-h-[176px] sm:p-2.5 md:max-h-none md:overflow-visible"
                 style={{
                   backgroundColor: 'var(--bg)',
                   borderColor: 'var(--border)',
@@ -1233,7 +1328,7 @@ export function CaptureBoothView() {
                         {activeArProp === 'none' ? 'OFF' : 'ON'}
                       </span>
                     </div>
-                    <div className="grid max-h-[124px] grid-cols-4 gap-1.5 overflow-y-auto pr-0.5 md:max-h-[260px] md:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-4 gap-1.5 md:max-h-[260px] md:grid-cols-2 md:overflow-y-auto md:pr-0.5 lg:grid-cols-4">
                       {AR_FACE_PROPS.map((prop) => {
                         const active = activeArProp === prop.id;
                         const stickerDef = prop.stickerId
@@ -1292,7 +1387,7 @@ export function CaptureBoothView() {
                       </span>
                     </div>
 
-                    <div className="flex max-h-[118px] flex-wrap gap-1.5 overflow-y-auto pr-0.5 md:max-h-[260px]">
+                    <div className="flex flex-wrap gap-1.5 md:max-h-[260px] md:overflow-y-auto md:pr-0.5">
                       {ALL_CHECKIN_STATUS_IDS.map((statusId) => {
                         const spec = CHECKIN_STATUS_CATALOG[statusId];
                         const active =
@@ -1327,7 +1422,7 @@ export function CaptureBoothView() {
 
                 {quickPanel === 'filter' && (
                   <div className="space-y-2.5">
-                    <div className="grid max-h-[126px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 md:max-h-[210px]">
+                    <div className="grid grid-cols-2 gap-1.5 md:max-h-[210px] md:overflow-y-auto md:pr-0.5">
                       {ALL_FILTER_IDS.map((fid) => {
                         const spec = FILTER_PRESETS[fid];
                         const active = booth.studio.filter.preset === fid;
@@ -1415,38 +1510,10 @@ export function CaptureBoothView() {
                 )}
 
                 {quickPanel === 'layout' && (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {ALL_LAYOUT_IDS.map((lid) => {
-                        const meta = LAYOUT_CATALOG[lid];
-                        const active = booth.config.layoutId === lid;
-                        return (
-                          <button
-                            key={lid}
-                            type="button"
-                            disabled={isShooting}
-                            data-testid={`booth-layout-${lid}`}
-                            onClick={() =>
-                              dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
-                            }
-                            className="flex min-h-[34px] items-center rounded-xl border px-2.5 py-1 text-left"
-                            style={{
-                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
-                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
-                              borderColor: active ? 'var(--primary)' : 'var(--border)',
-                            }}
-                          >
-                            <span className="truncate text-[11px] font-bold">
-                              {locale === 'vi' ? meta.labelVi : meta.labelEn}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Live Camera Framing Ratio (4:3 · 3:4 · 1:1 · 16:9) & Live Optical/Digital Zoom (1.0x – 2.5x) */}
+                  <div className="flex flex-col gap-2">
+                    {/* Live Camera Framing Ratio (3:4 · 4:3 · 1:1 · 16:9) & Optical/Wide Zoom (0.5x – 2.5x) right at the top! */}
                     <div
-                      className="space-y-2 rounded-xl border p-2.5"
+                      className="space-y-1.5 rounded-xl border p-2"
                       style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -1482,36 +1549,43 @@ export function CaptureBoothView() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 text-[11px]">
-                        <span className="shrink-0 font-bold" style={{ color: 'var(--muted)' }}>
-                          {locale === 'vi' ? 'Zoom cam' : 'Cam Zoom'}
-                        </span>
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          disabled={isShooting}
+                          onClick={() =>
+                            void setCameraZoomTarget(0.5, { notifyWideFallback: true })
+                          }
+                          className="font-mono-tabular shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
+                          style={{
+                            backgroundColor: cameraZoom < 0.95 ? 'var(--hivis)' : 'var(--bg)',
+                            color: cameraZoom < 0.95 ? 'var(--hivis-ink)' : 'var(--ink)',
+                            borderColor: cameraZoom < 0.95 ? 'var(--hivis)' : 'var(--border)',
+                          }}
+                        >
+                          0.5×
+                        </button>
                         <input
                           type="range"
-                          min={1}
+                          min={0.5}
                           max={2.5}
                           step={0.05}
                           value={cameraZoom}
                           disabled={isShooting}
                           data-testid="booth-zoom-slider"
-                          aria-label={locale === 'vi' ? 'Zoom ống kính trực tiếp' : 'Live camera zoom'}
+                          aria-label={locale === 'vi' ? 'Zoom ống kính trực tiếp (0.5x – 2.5x)' : 'Live camera zoom'}
                           onChange={(e) =>
-                            dispatch({
-                              type: 'UPDATE_CONFIG',
-                              patch: { cameraZoom: Number(e.target.value) },
-                            })
+                            void setCameraZoomTarget(Number(e.target.value))
                           }
                           className="flex-1 accent-[var(--hivis)]"
                         />
                         <span className="font-mono-tabular w-9 text-right font-bold">
                           {cameraZoom.toFixed(1)}×
                         </span>
-                        {cameraZoom > 1.01 && (
+                        {Math.abs(cameraZoom - 1.0) > 0.05 && (
                           <button
                             type="button"
-                            onClick={() =>
-                              dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: 1.0 } })
-                            }
+                            onClick={() => void setCameraZoomTarget(1.0)}
                             className="rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
                             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
                           >
@@ -1519,6 +1593,34 @@ export function CaptureBoothView() {
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {ALL_LAYOUT_IDS.map((lid) => {
+                        const meta = LAYOUT_CATALOG[lid];
+                        const active = booth.config.layoutId === lid;
+                        return (
+                          <button
+                            key={lid}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`booth-layout-${lid}`}
+                            onClick={() =>
+                              dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
+                            }
+                            className="flex min-h-[32px] items-center rounded-xl border px-2.5 py-1 text-left"
+                            style={{
+                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            <span className="truncate text-[11px] font-bold">
+                              {locale === 'vi' ? meta.labelVi : meta.labelEn}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {/* 3-Way Pick-Best Selector: Exact / Shoot +2 Pick / Shoot +4 Pick */}
@@ -1612,34 +1714,6 @@ export function CaptureBoothView() {
                           ? `${getTargetShotCount(booth.config.layoutId, 'pick-best', 4)} chọn ${layoutMeta.slotCount}`
                           : `${getTargetShotCount(booth.config.layoutId, 'pick-best', 4)}→${layoutMeta.slotCount}`}
                       </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <div className="flex items-center gap-1">
-                        <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
-                        {COUNTDOWN_OPTIONS.map((sec) => (
-                          <button
-                            key={sec}
-                            type="button"
-                            disabled={isShooting}
-                            data-testid={`countdown-opt-${sec}`}
-                            onClick={() =>
-                              dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
-                            }
-                            className="font-mono-tabular min-h-[28px] min-w-[30px] rounded-lg border px-1.5 text-[11px] font-bold"
-                            style={{
-                              backgroundColor:
-                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--surface)',
-                              color:
-                                booth.config.countdownSeconds === sec ? 'var(--hivis-ink)' : 'var(--ink)',
-                              borderColor:
-                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--border)',
-                            }}
-                          >
-                            {sec === 0 ? '0s' : `${sec}s`}
-                          </button>
-                        ))}
-                      </div>
                     </div>
                   </div>
                 )}

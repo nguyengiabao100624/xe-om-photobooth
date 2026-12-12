@@ -7,6 +7,7 @@ import {
   solveLayoutGeometry,
 } from '@/core/layouts/layoutSolver';
 import { shutterAudio, type BoothSoundKind } from '@/engine/audio/shutterSynth';
+import { computeSplitZoom } from '@/engine/camera/cameraManager';
 
 interface RecordedGain {
   peak: number;
@@ -143,13 +144,28 @@ describe('V5 Audible Studio Audio Engine, Booth Zoom/Framing & Pick-Best 4/6/8 P
   it('When switching Booth Zoom, Viewfinder Aspect & Pick-Best 4/6/8 modes, then FSM clamps safely and layout solver computes exact shots & borders', () => {
     let state = createInitialBoothState();
 
-    // Zoom clamps strictly to [1.0, 2.5]
+    // Zoom clamps strictly to [0.5, 2.5] (supporting 0.5x optical ultra-wide & full-sensor wide mode)
     state = boothReducer(state, { type: 'UPDATE_CONFIG', patch: { cameraZoom: 9.5 } }).state;
     expect(state.config.cameraZoom).toBe(2.5);
     state = boothReducer(state, { type: 'UPDATE_CONFIG', patch: { cameraZoom: 0.2 } }).state;
-    expect(state.config.cameraZoom).toBe(1.0);
+    expect(state.config.cameraZoom).toBe(0.5);
+    state = boothReducer(state, { type: 'UPDATE_CONFIG', patch: { cameraZoom: 0.5 } }).state;
+    expect(state.config.cameraZoom).toBe(0.5);
     state = boothReducer(state, { type: 'UPDATE_CONFIG', patch: { cameraZoom: 1.75, viewfinderAspect: '1:1' } }).state;
     expect(state.config.cameraZoom).toBe(1.75);
+
+    // Hardware optical + WebGL digital zoom splitter math
+    const hwUltraWide = computeSplitZoom(0.5, { hwZoomSupported: true, hwZoomMin: 0.5, hwZoomMax: 3.0 });
+    expect(hwUltraWide).toEqual({ opticalZoom: 0.5, digitalZoom: 1, hitHardwareFloor: false });
+
+    const hwFloorLocked = computeSplitZoom(0.5, { hwZoomSupported: true, hwZoomMin: 1.0, hwZoomMax: 4.0 });
+    expect(hwFloorLocked).toEqual({ opticalZoom: 1, digitalZoom: 1, hitHardwareFloor: true });
+
+    const hwExceeded = computeSplitZoom(2.5, { hwZoomSupported: true, hwZoomMin: 0.5, hwZoomMax: 2.0 });
+    expect(hwExceeded).toEqual({ opticalZoom: 2, digitalZoom: 1.25, hitHardwareFloor: false });
+
+    const noHwZoom = computeSplitZoom(0.5, { hwZoomSupported: false, hwZoomMin: 1.0, hwZoomMax: 1.0 });
+    expect(noHwZoom).toEqual({ opticalZoom: 1, digitalZoom: 1, hitHardwareFloor: true });
     expect(getViewfinderAspectRatio(state.config.viewfinderAspect)).toBe(1);
     expect(getViewfinderAspectRatio('4:3')).toBeCloseTo(4 / 3, 4);
     expect(getViewfinderAspectRatio('3:4')).toBeCloseTo(3 / 4, 4);

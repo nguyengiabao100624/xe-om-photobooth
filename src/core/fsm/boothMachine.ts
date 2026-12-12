@@ -243,7 +243,7 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
           : state.config.ringLightIntensity;
       const nextCameraZoom =
         event.patch.cameraZoom !== undefined
-          ? clamp(event.patch.cameraZoom, 1.0, 2.5)
+          ? clamp(event.patch.cameraZoom, 0.5, 2.5)
           : (state.config.cameraZoom ?? 1.0);
 
       const nextConfig: BoothConfig = {
