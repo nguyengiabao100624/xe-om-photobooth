@@ -73,28 +73,41 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     const pageErrors: string[] = [];
     page.on('pageerror', (e) => pageErrors.push(e.message));
 
-    // 1. Desktop Darkroom Landing (full page)
+    // 1. Desktop Lightbox Landing (Default White Theme, full page)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(page.getByTestId('hero-start-booth')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
     // Wait briefly so HeroStripShowcase renders all 4 real 4-cut sample strips
     await page.waitForTimeout(600);
-    await assertNoOverflow(page, 'Landing Darkroom 1440');
-    await page.screenshot({
-      path: path.join(AUDIT_DIR, '01-landing-darkroom-desktop.png'),
-      fullPage: true,
+    // Verify the Tilted Pastel Ribbon Marquee is ACTIVELY auto-scrolling!
+    const marqueeAnim = await page.getByTestId('tilted-marquee-track').evaluate((el) => {
+      const s = window.getComputedStyle(el);
+      return { name: s.animationName, state: s.animationPlayState };
     });
-
-    // 2. Desktop Lightbox Landing (full page)
-    await page.getByTestId('toggle-theme-btn').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
-    await page.waitForTimeout(250);
+    expect(marqueeAnim.name).toBe('kromaMarquee');
+    expect(marqueeAnim.state).toBe('running');
+    // Verify Sound toggle button works cleanly on TopNav
+    await page.getByTestId('toggle-sound-btn').click();
+    await page.getByTestId('toggle-sound-btn').click();
     await assertNoOverflow(page, 'Landing Lightbox 1440');
     await page.screenshot({
       path: path.join(AUDIT_DIR, '02-landing-lightbox-desktop.png'),
       fullPage: true,
     });
+
+    // 2. Desktop Darkroom Landing (full page)
     await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'darkroom');
+    await page.waitForTimeout(260);
+    await assertNoOverflow(page, 'Landing Darkroom 1440');
+    await page.screenshot({
+      path: path.join(AUDIT_DIR, '01-landing-darkroom-desktop.png'),
+      fullPage: true,
+    });
+    await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
+    await page.waitForTimeout(260);
 
     // 3. Extreme Narrow Phone: iPhone SE 320x568 — verify rightmost TopNav button has ZERO right-edge clipping!
     await page.setViewportSize({ width: 320, height: 568 });
@@ -158,8 +171,12 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await expect(page.getByTestId('confirm-selection-btn')).toBeVisible({ timeout: 20_000 });
     await checkWcagAA(page, 'SelectShots Pick-Best Mobile 390');
     await assertNoOverflow(page, 'SelectShots Mobile 390');
-    // Reorder slot #2 to #1 like a real user
-    await page.getByRole('button', { name: /Lên trước|Move left/i }).nth(1).click();
+    // Test Clear All -> Auto-Pick -> Reorder slot #2 to #1 like a real user!
+    await page.getByTestId('select-clear-all-btn').click();
+    await expect(page.getByTestId('confirm-selection-btn')).toBeDisabled();
+    await page.getByTestId('select-auto-pick-btn').click();
+    await expect(page.getByTestId('confirm-selection-btn')).toBeEnabled();
+    await page.getByRole('button', { name: /Lên trước|Move earlier|Move left/i }).nth(1).click();
     await page.screenshot({
       path: path.join(AUDIT_DIR, '08-pick-best-select-shots-390.png'),
       fullPage: false,
@@ -380,14 +397,14 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await expect(page.getByTestId('on-canvas-transform-gizmo')).toBeVisible();
     await page.waitForTimeout(250);
 
-    // Check WCAG AA on Decor Tab in BOTH Darkroom AND Lightbox (verifies our --danger delete button fix!)
-    await checkWcagAA(page, 'Studio Tab Decor (Darkroom + Selected Overlay)');
-    await page.getByTestId('toggle-theme-btn').click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
-    await page.waitForTimeout(260); // wait for 150ms transition-colors to settle
+    // Check WCAG AA on Decor Tab in BOTH Lightbox (default) AND Darkroom
     await checkWcagAA(page, 'Studio Tab Decor (Lightbox + Selected Overlay)');
     await page.getByTestId('toggle-theme-btn').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'darkroom');
+    await page.waitForTimeout(260); // wait for 200ms transition-colors to settle
+    await checkWcagAA(page, 'Studio Tab Decor (Darkroom + Selected Overlay)');
+    await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
     await page.waitForTimeout(260);
 
     await page.screenshot({

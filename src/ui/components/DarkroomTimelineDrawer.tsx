@@ -324,7 +324,8 @@ export function DarkroomTimelineDrawer() {
                             type="button"
                             onClick={() => void deleteCheckInEntry(entry.id)}
                             aria-label={t.timeline.deleteItem}
-                            className="p-1 text-red-400 hover:opacity-80"
+                            className="p-1 hover:opacity-80"
+                            style={{ color: 'var(--danger)' }}
                           >
                             <Trash size={14} aria-hidden="true" />
                           </button>
@@ -368,8 +369,8 @@ export function DarkroomTimelineDrawer() {
                           type="button"
                           onClick={() => void deleteSavedSession(ses.id)}
                           aria-label={t.timeline.deleteItem}
-                          className="flex h-[34px] w-[34px] items-center justify-center rounded-full border text-red-400"
-                          style={{ borderColor: 'var(--border)' }}
+                          className="flex h-[34px] w-[34px] items-center justify-center rounded-full border"
+                          style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
                         >
                           <Trash size={14} aria-hidden="true" />
                         </button>
@@ -389,7 +390,7 @@ export function DarkroomTimelineDrawer() {
         >
           {confirmWipe ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-500/50 bg-red-500/10 p-2.5 text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-red-300">
+              <span className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--danger)' }}>
                 <WarningCircle size={16} weight="fill" aria-hidden="true" />
                 {t.timeline.wipeConfirm}
               </span>
@@ -418,8 +419,8 @@ export function DarkroomTimelineDrawer() {
             <button
               type="button"
               onClick={() => setConfirmWipe(true)}
-              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold text-red-400 transition-colors hover:bg-red-500/10"
-              style={{ borderColor: 'var(--border)' }}
+              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors hover:bg-red-500/10"
+              style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
             >
               <Trash size={15} aria-hidden="true" />
               <span>{t.timeline.wipeAll}</span>

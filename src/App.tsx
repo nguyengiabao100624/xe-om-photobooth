@@ -1,6 +1,8 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { MotionConfig } from 'motion/react';
 import { WarningCircle, X } from '@phosphor-icons/react';
+import { LOCKED_DONATE_PROFILE } from '@/config/donateConfig';
+import { shutterAudio } from '@/engine/audio/shutterSynth';
 import { useBoothStore } from '@/store/useBoothStore';
 import { DarkroomTimelineDrawer } from '@/ui/components/DarkroomTimelineDrawer';
 import { DonateQrCard } from '@/ui/components/DonateQrCard';
@@ -53,6 +55,7 @@ class StudioErrorBoundary extends Component<{ children: ReactNode }, ErrorBounda
 
 function BoothShell() {
   const phase = useBoothStore((s) => s.booth.fsm.phase);
+  const soundEnabled = useBoothStore((s) => s.booth.config.soundEnabled);
   const lastError = useBoothStore((s) => s.booth.lastError);
   const toastMessage = useBoothStore((s) => s.toastMessage);
   const supportModalOpen = useBoothStore((s) => s.supportModalOpen);
@@ -64,7 +67,32 @@ function BoothShell() {
 
   useEffect(() => {
     void initApp();
+    // Eagerly preload official MB Bank VietQR PNG into browser memory cache for 100% offline resilience
+    const preloadQr = new Image();
+    preloadQr.src = LOCKED_DONATE_PROFILE.officialQrImageUrl;
   }, [initApp]);
+
+  // Global soft tactile UI button click synthesizer (warm damped ceramic tap — respects Sound ON/OFF!)
+  useEffect(() => {
+    shutterAudio.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (!useBoothStore.getState().booth.config.soundEnabled) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const clickable = target.closest(
+        'button:not(:disabled), [role="tab"], input[type="checkbox"]',
+      ) as HTMLElement | null;
+      if (!clickable) return;
+      // Skip shutter trigger itself (plays full SLR mirror-slap shutter sound)
+      if (clickable.dataset.testid === 'shutter-btn') return;
+      shutterAudio.play('click');
+    };
+    window.addEventListener('click', onClick, { passive: true });
+    return () => window.removeEventListener('click', onClick);
+  }, []);
 
   const showBooth =
     phase === 'camera_requesting' ||

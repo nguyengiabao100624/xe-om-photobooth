@@ -144,9 +144,9 @@ export function BeforeAfterFilterLab({
           />
         </div>
 
-        {/* Look switcher pills + Launch CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="rail-scroll flex-1 py-0.5">
+        {/* Look switcher pills + Launch CTA — 100% visible wrapping pills, ZERO cutoff! */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap gap-1.5">
             {COMPARE_LOOKS.map((fid) => {
               const s = FILTER_PRESETS[fid];
               const active = activeLook === fid;

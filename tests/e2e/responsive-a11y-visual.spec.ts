@@ -100,17 +100,18 @@ test.describe('Layer 6: 7-Viewport Auto-Fit Zero-Overflow + WCAG 2.2 AA (axe-cor
       ).toEqual([]);
     };
 
-    // 1. Landing Darkroom
+    // 1. Landing Lightbox (Default White Theme)
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await expect(page.getByTestId('hero-start-booth')).toBeVisible();
-    await checkAxe('Landing Darkroom');
-
-    // 2. Landing Lightbox
-    await page.getByTestId('toggle-theme-btn').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
-    await page.waitForTimeout(300); // wait for 200ms theme color transition to finish
     await checkAxe('Landing Lightbox');
+
+    // 2. Landing Darkroom
+    await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'darkroom');
+    await page.waitForTimeout(300); // wait for 200ms theme color transition to finish
+    await checkAxe('Landing Darkroom');
     await page.getByTestId('toggle-theme-btn').click();
     await page.waitForTimeout(300);
 

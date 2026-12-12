@@ -894,13 +894,25 @@ export function composePrintSheet4x6(stripCanvas: HTMLCanvasElement): HTMLCanvas
   return out;
 }
 
+export interface StoryCardOptions {
+  studio?: StudioDocument;
+  capturedPool?: readonly CapturedPhoto[];
+  locale?: Locale;
+}
+
 /**
- * Generates a 9:16 (1080x1920) Instagram Story / TikTok ready card with editorial ambient backdrop.
+ * Generates a TRUE full-bleed 9:16 (1080x1920) Editorial Magazine Story Poster —
+ * NEVER shrinks a narrow strip into lazy empty margins!
+ * - Narrow vertical strips (1x4 / 1x3): Dual-column editorial spread (Left: crisp full strip,
+ *   Right: Hero Spotlight cover photo + Frosted Studio/Check-In card + Candid accent shot)
+ *   over a soft-blurred ambient wash of the user's own photo.
+ * - Wider grids (2x2 / 2x3 / 1x1 / 3x3): Full-width editorial centerpiece with masthead & metadata bar.
  */
-export function composeStoryCard9x16(
+export async function composeStoryCard9x16(
   stripCanvas: HTMLCanvasElement,
   theme: 'darkroom' | 'lightbox',
-): HTMLCanvasElement {
+  opts: StoryCardOptions = {},
+): Promise<HTMLCanvasElement> {
   const storyW = 1080;
   const storyH = 1920;
   const out = document.createElement('canvas');
@@ -909,44 +921,279 @@ export function composeStoryCard9x16(
   const ctx = out.getContext('2d');
   if (!ctx) throw new Error('Canvas2D unavailable');
 
-  const grad = ctx.createLinearGradient(0, 0, storyW, storyH);
-  if (theme === 'darkroom') {
-    grad.addColorStop(0, '#09090b');
-    grad.addColorStop(0.5, '#111827');
-    grad.addColorStop(1, '#09090b');
+  const isLight = theme === 'lightbox';
+  const locale = opts.locale ?? 'vi';
+  const selectedIds = opts.studio?.selectedSlotIds ?? [];
+  const pool = opts.capturedPool ?? [];
+  const pickPhoto = (idx: number): CapturedPhoto | undefined => {
+    const id = selectedIds[idx];
+    return (id ? pool.find((p) => p.id === id) : undefined) ?? pool[idx] ?? pool[0];
+  };
+
+  const photo1 = pickPhoto(0);
+  const photo2 = pickPhoto(1) ?? pickPhoto(2) ?? photo1;
+  const img1 = photo1 ? await loadImageCached(photo1.dataUrl).catch(() => null) : null;
+  const img2 = photo2 ? await loadImageCached(photo2.dataUrl).catch(() => null) : null;
+
+  // 1. Full-bleed atmospheric backdrop derived from user's own photo (softly blurred & tinted — zero dead empty space!)
+  const baseGrad = ctx.createLinearGradient(0, 0, storyW, storyH);
+  if (isLight) {
+    baseGrad.addColorStop(0, '#fff5f0');
+    baseGrad.addColorStop(0.5, '#f6efff');
+    baseGrad.addColorStop(1, '#fff3dc');
   } else {
-    grad.addColorStop(0, '#f8fafc');
-    grad.addColorStop(1, '#e2e8f0');
+    baseGrad.addColorStop(0, '#161121');
+    baseGrad.addColorStop(0.5, '#1f162b');
+    baseGrad.addColorStop(1, '#121524');
   }
-  ctx.fillStyle = grad;
+  ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, storyW, storyH);
 
-  // Subtle cobalt studio glow orb behind the strip
-  const orb = ctx.createRadialGradient(storyW * 0.5, storyH * 0.48, 40, storyW * 0.5, storyH * 0.48, 620);
-  orb.addColorStop(0, theme === 'darkroom' ? 'rgba(59, 130, 246, 0.24)' : 'rgba(59, 130, 246, 0.14)');
-  orb.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = orb;
+  if (img1) {
+    ctx.save();
+    ctx.globalAlpha = isLight ? 0.24 : 0.34;
+    if ('filter' in ctx) ctx.filter = 'blur(42px) saturate(1.25)';
+    const bgCrop = computeCoverCrop(img1.naturalWidth, img1.naturalHeight, storyW, storyH);
+    ctx.drawImage(img1, bgCrop.sx, bgCrop.sy, bgCrop.sw, bgCrop.sh, -40, -40, storyW + 80, storyH + 80);
+    ctx.restore();
+  }
+
+  // Soft pastel color wash overlay for crisp typography & luxury editorial tone
+  const veil = ctx.createLinearGradient(0, 0, 0, storyH);
+  if (isLight) {
+    veil.addColorStop(0, 'rgba(255, 249, 246, 0.72)');
+    veil.addColorStop(0.5, 'rgba(255, 246, 250, 0.56)');
+    veil.addColorStop(1, 'rgba(255, 248, 232, 0.78)');
+  } else {
+    veil.addColorStop(0, 'rgba(20, 17, 27, 0.72)');
+    veil.addColorStop(0.5, 'rgba(20, 17, 27, 0.55)');
+    veil.addColorStop(1, 'rgba(15, 13, 22, 0.8)');
+  }
+  ctx.fillStyle = veil;
   ctx.fillRect(0, 0, storyW, storyH);
 
-  const maxW = storyW * 0.82;
-  const maxH = storyH * 0.8;
-  const scale = Math.min(maxW / stripCanvas.width, maxH / stripCanvas.height);
-  const drawW = Math.round(stripCanvas.width * scale);
-  const drawH = Math.round(stripCanvas.height * scale);
-  const x = Math.round((storyW - drawW) / 2);
-  const y = Math.round((storyH - drawH) / 2 - 20);
+  const inkPrimary = isLight ? '#1e1926' : '#faf7ff';
+  const inkMuted = isLight ? '#5c5369' : '#c4bad4';
+  const accentCoral = isLight ? '#d81b52' : '#fb7185';
+  const glassFill = isLight ? 'rgba(255, 255, 255, 0.86)' : 'rgba(29, 24, 40, 0.82)';
+  const glassStroke = isLight ? 'rgba(237, 216, 208, 0.9)' : 'rgba(255, 255, 255, 0.14)';
 
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 20;
-  ctx.drawImage(stripCanvas, x, y, drawW, drawH);
-  ctx.restore();
+  // 2. Top Editorial Story Masthead (placed inside IG/TikTok safe top zone)
+  const dateText = formatFooterDate(Date.now(), opts.studio?.frame.dateStampFormat ?? 'YYYY.MM.DD');
+  ctx.fillStyle = accentCoral;
+  ctx.font = '700 22px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('XE ÔM PTB · KROMA STUDIO', 64, 108);
 
-  ctx.fillStyle = theme === 'darkroom' ? 'rgba(248, 250, 252, 0.65)' : 'rgba(15, 23, 42, 0.6)';
-  ctx.font = '600 24px "JetBrains Mono", monospace';
+  ctx.fillStyle = inkMuted;
+  ctx.textAlign = 'right';
+  ctx.fillText(`${dateText} · 300 DPI`, storyW - 64, 108);
+
+  // Hairline editorial divider
+  ctx.fillStyle = glassStroke;
+  ctx.fillRect(64, 136, storyW - 128, 2);
+
+  const aspect = stripCanvas.width / Math.max(1, stripCanvas.height);
+  const isNarrowVertical = aspect < 0.56;
+
+  const drawCoverPhotoCard = (
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    tiltRad: number,
+    label?: string,
+  ) => {
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(tiltRad);
+    ctx.shadowColor = isLight ? 'rgba(30, 25, 38, 0.16)' : 'rgba(0, 0, 0, 0.5)';
+    ctx.shadowBlur = 36;
+    ctx.shadowOffsetY = 16;
+
+    // White polaroid frame backing
+    const pad = 16;
+    const bottomExtra = label ? 44 : 16;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 20);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(tiltRad);
+    const innerW = w - pad * 2;
+    const innerH = h - pad - bottomExtra;
+    ctx.beginPath();
+    ctx.roundRect(-innerW / 2, -h / 2 + pad, innerW, innerH, 12);
+    ctx.clip();
+    const crop = computeCoverCrop(img.naturalWidth, img.naturalHeight, innerW, innerH);
+    ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, -innerW / 2, -h / 2 + pad, innerW, innerH);
+    ctx.restore();
+
+    if (label) {
+      ctx.save();
+      ctx.translate(x + w / 2, y + h / 2);
+      ctx.rotate(tiltRad);
+      ctx.fillStyle = '#4b5563';
+      ctx.font = '700 18px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 0, h / 2 - bottomExtra / 2 - 2);
+      ctx.restore();
+    }
+  };
+
+  if (isNarrowVertical && img1) {
+    // === TRUE FULL-FRAME DUAL-COLUMN EDITORIAL MAGAZINE STORY SPREAD ===
+    const topY = 176;
+    const maxStripH = 1580;
+    const maxStripW = 532;
+    const sScale = Math.min(maxStripW / stripCanvas.width, maxStripH / stripCanvas.height);
+    const drawW = Math.round(stripCanvas.width * sScale);
+    const drawH = Math.round(stripCanvas.height * sScale);
+    const stripX = 64;
+    const stripY = Math.round(topY + (maxStripH - drawH) / 2);
+
+    // Left Column: Crisp Full Strip at true aspect ratio + decorative top studio tape
+    ctx.save();
+    ctx.shadowColor = isLight ? 'rgba(30, 25, 38, 0.22)' : 'rgba(0, 0, 0, 0.58)';
+    ctx.shadowBlur = 46;
+    ctx.shadowOffsetY = 20;
+    ctx.drawImage(stripCanvas, stripX, stripY, drawW, drawH);
+    ctx.restore();
+
+    // Decorative translucent masking tape at top center of strip
+    ctx.save();
+    ctx.translate(stripX + drawW / 2, stripY + 4);
+    ctx.rotate(-0.04);
+    ctx.fillStyle = isLight ? 'rgba(216, 27, 82, 0.22)' : 'rgba(251, 113, 133, 0.35)';
+    ctx.beginPath();
+    ctx.roundRect(-64, -18, 128, 34, 6);
+    ctx.fill();
+    ctx.restore();
+
+    // Right Column: Balanced Editorial Companion Stack filling full height cleanly!
+    const colX = stripX + drawW + 38;
+    const colW = storyW - colX - 64;
+
+    // 1) Spotlight Cover Photo Card (#1)
+    drawCoverPhotoCard(img1, colX, topY + 24, colW, 560, 0.022, 'BEST CUT · #01');
+
+    // 2) Frosted Studio & Check-In Metadata Card
+    const cardY = topY + 622;
+    const cardH = 380;
+    ctx.save();
+    ctx.fillStyle = glassFill;
+    ctx.strokeStyle = glassStroke;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(colX, cardY, colW, cardH, 28);
+    ctx.fill();
+    ctx.stroke();
+
+    const ci = opts.studio?.checkIn;
+    const ciSpec = ci ? CHECKIN_STATUS_CATALOG[ci.status] : CHECKIN_STATUS_CATALOG['on-ride'];
+    const badgeLabel = ci?.enabled
+      ? locale === 'vi'
+        ? ciSpec.labelVi
+        : ciSpec.labelEn
+      : locale === 'vi'
+        ? '4-CUT STUDIO'
+        : '4-CUT STUDIO';
+
+    // Colored status pill
+    ctx.fillStyle = ci?.enabled ? ciSpec.badgeBgHex : accentCoral;
+    ctx.beginPath();
+    ctx.roundRect(colX + 26, cardY + 28, Math.min(colW - 52, 280), 42, 21);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 20px "Be Vietnam Pro", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeLabel.toUpperCase(), colX + 46, cardY + 49, colW - 90);
+
+    // Big editorial headline
+    ctx.fillStyle = inkPrimary;
+    ctx.font = '700 36px "Bricolage Grotesque", sans-serif';
+    const caption = opts.studio?.frame.caption?.trim() || 'KROMA STUDIO';
+    ctx.fillText(caption, colX + 26, cardY + 124, colW - 52);
+
+    // Sub-details: Time, Location, Filter look
+    ctx.fillStyle = inkMuted;
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    const liveTime = formatCheckInClock(Date.now(), false);
+    ctx.fillText(`TIME   ${liveTime}`, colX + 26, cardY + 190, colW - 52);
+    ctx.fillText(`DATE   ${dateText}`, colX + 26, cardY + 228, colW - 52);
+    if (ci?.locationTag) {
+      ctx.fillText(`LOC    ${ci.locationTag}`, colX + 26, cardY + 266, colW - 52);
+    } else {
+      ctx.fillText('LOC    SAIGON 5★', colX + 26, cardY + 266, colW - 52);
+    }
+
+    // Mini decorative barcode lines at bottom of editorial card
+    ctx.fillStyle = inkPrimary;
+    ctx.globalAlpha = 0.72;
+    const bars = generateBarcodeBars(`${caption}-${dateText}`);
+    const barW = (colW - 52) / Math.max(1, bars.length);
+    for (let i = 0; i < bars.length; i++) {
+      if (bars[i]) ctx.fillRect(colX + 26 + i * barW, cardY + 308, Math.max(2, barW * 0.7), 38);
+    }
+    ctx.restore();
+
+    // 3) Candid Second Photo Card (#2)
+    if (img2) {
+      drawCoverPhotoCard(img2, colX, topY + 1044, colW, 500, -0.025, 'MOMENT · #02');
+    }
+  } else {
+    // === WIDER LAYOUTS (2x2, 2x3, 1x1, 3x3): GENEROUS 90%-WIDTH EDITORIAL STORY ===
+    const maxW = storyW - 112;
+    const maxH = 1360;
+    const scale = Math.min(maxW / stripCanvas.width, maxH / stripCanvas.height);
+    const drawW = Math.round(stripCanvas.width * scale);
+    const drawH = Math.round(stripCanvas.height * scale);
+    const x = Math.round((storyW - drawW) / 2);
+    const y = Math.round(190 + (maxH - drawH) / 2);
+
+    ctx.save();
+    ctx.shadowColor = isLight ? 'rgba(30, 25, 38, 0.2)' : 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 46;
+    ctx.shadowOffsetY = 20;
+    ctx.drawImage(stripCanvas, x, y, drawW, drawH);
+    ctx.restore();
+
+    // Bottom Frosted Editorial Card cleanly balancing the 9:16 frame
+    const cardY = Math.min(storyH - 270, y + drawH + 44);
+    ctx.save();
+    ctx.fillStyle = glassFill;
+    ctx.strokeStyle = glassStroke;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(64, cardY, storyW - 128, 132, 28);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = inkPrimary;
+    ctx.font = '700 32px "Bricolage Grotesque", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.studio?.frame.caption?.trim() || 'XE ÔM PTB · KROMA STUDIO', 100, cardY + 48);
+
+    ctx.fillStyle = inkMuted;
+    ctx.font = '600 22px "JetBrains Mono", monospace';
+    ctx.fillText(`${dateText} · ${formatCheckInClock(Date.now(), false)} · 300 DPI 4-CUT`, 100, cardY + 92);
+    ctx.restore();
+  }
+
+  // Clean bottom editorial signature
+  ctx.fillStyle = inkMuted;
+  ctx.font = '700 22px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('KROMA BOOTH · STUDIO 4-CUT', storyW / 2, storyH - 72);
+  ctx.textBaseline = 'middle';
+  ctx.fillText('XE ÔM PTB · KROMA STUDIO · 100% ON-DEVICE', storyW / 2, storyH - 64);
 
   return out;
 }

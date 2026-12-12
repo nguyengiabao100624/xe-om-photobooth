@@ -1,73 +1,107 @@
 @import "tailwindcss";
 
 :root,
-[data-theme="darkroom"] {
-  /* Machined Charcoal Darkroom (NEVER pure #000000) — subtle cool-neutral obsidian depth */
-  --bg: oklch(0.115 0.006 250);
-  --surface: oklch(0.155 0.007 250);
-  --surface-2: oklch(0.205 0.008 250);
-  --bezel-bg: rgba(255, 255, 255, 0.035);
-  --bezel-ring: rgba(255, 255, 255, 0.09);
-  --inner-highlight: rgba(255, 255, 255, 0.11);
-  --border: oklch(0.265 0.008 250);
-  --ink: oklch(0.97 0.003 250);
-  --muted: oklch(0.72 0.008 250);
+[data-theme="lightbox"] {
+  /* Figma Make Neon Finalized Bright Modern Studio Palette — pure white, snow-ice surfaces, Coral-Rose, Cobalt & Jade */
+  --bg: #ffffff;
+  --surface: #f8fafc;
+  --surface-2: #f1f5f9;
+  --section-sky: #f4f8ff;
+  --section-sun: #f8fafc;
+  --bezel-bg: rgba(15, 23, 42, 0.03);
+  --bezel-ring: rgba(15, 23, 42, 0.08);
+  --inner-highlight: rgba(255, 255, 255, 0.98);
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --ink: #0f172a;
+  --muted: #475569;
 
-  /* Brand Seed: Optical Cobalt + Xe Om Hi-Vis Emerald + Shutter Vermilion (WCAG 2.2 AA >5.8:1) */
-  --primary: oklch(0.50 0.16 242);
-  --primary-hover: oklch(0.55 0.16 242);
-  --primary-ink: oklch(1 0 0);
+  /* Harmonious Signature Coral-Rose CTA (WCAG 2.2 AA 5.14:1 with white text!) */
+  --hivis: #d62856;
+  --hivis-hover: #be1e49;
+  --hivis-soft: #fff1f5;
+  --hivis-text: #a6153c;
+  --hivis-ink: #ffffff;
 
-  --hivis: oklch(0.76 0.19 145);
-  --hivis-soft: oklch(0.23 0.06 145);
-  --hivis-ink: oklch(0.11 0.02 145);
+  /* Crisp Studio Cobalt Secondary (WCAG 2.2 AA 5.17:1 with white text!) */
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-ink: #ffffff;
+  --primary-soft: #eff6ff;
+  --primary-text: #1d4ed8;
 
-  --accent: oklch(0.54 0.21 25);
-  --accent-hover: oklch(0.59 0.21 25);
-  --accent-ink: oklch(1 0 0);
+  /* Refined Jade Trust & Warm Amber Badges (WCAG 2.2 AA >4.85:1) */
+  --sunny: #b45309;
+  --sunny-soft: #fffbeb;
+  --mint: #0f766e;
+  --mint-soft: #f0fdfa;
 
-  --danger: oklch(0.68 0.20 25);
-  --success: oklch(0.72 0.18 148);
-  --warning: oklch(0.79 0.16 82);
+  /* Tactile Coral-Rose Shutter Button */
+  --accent: #d62856;
+  --accent-hover: #be1e49;
+  --accent-ink: #ffffff;
 
-  --focus-ring: oklch(0.78 0.19 145);
-  --ambient-glow: radial-gradient(62% 48% at 72% 8%, oklch(0.32 0.09 148 / 0.22), transparent 68%),
-    radial-gradient(45% 40% at 15% 22%, oklch(0.30 0.08 242 / 0.16), transparent 72%);
-  --card-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+  --danger: #be123c;
+  --success: #0f766e;
+  --warning: #b45309;
+
+  --focus-ring: #2563eb;
+  --ambient-glow: radial-gradient(54% 42% at 82% 8%, rgba(229, 72, 109, 0.11), transparent 68%),
+    radial-gradient(46% 36% at 14% 16%, rgba(37, 99, 235, 0.09), transparent 70%),
+    radial-gradient(42% 34% at 50% 42%, rgba(13, 148, 136, 0.06), transparent 74%);
+  --shadow-sm: 0 4px 14px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.12);
+  --card-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.09), 0 4px 14px -6px rgba(15, 23, 42, 0.04);
 }
 
-[data-theme="lightbox"] {
-  /* Pure Archival Studio White Lightbox — gallery-airy, zero warm/cream slop */
-  --bg: oklch(0.985 0.002 250);
-  --surface: oklch(1 0 0);
-  --surface-2: oklch(0.945 0.004 250);
-  --bezel-bg: rgba(15, 23, 42, 0.032);
-  --bezel-ring: rgba(15, 23, 42, 0.08);
-  --inner-highlight: rgba(255, 255, 255, 0.95);
-  --border: oklch(0.865 0.006 250);
-  --ink: oklch(0.14 0.008 250);
-  --muted: oklch(0.43 0.012 250);
+[data-theme="darkroom"] {
+  /* Optional Cinema Slate-Obsidian Darkroom (toggleable via Moon icon) */
+  --bg: #0f1219;
+  --surface: #171c26;
+  --surface-2: #222938;
+  --section-sky: #131926;
+  --section-sun: #171c26;
+  --bezel-bg: rgba(255, 255, 255, 0.03);
+  --bezel-ring: rgba(255, 255, 255, 0.09);
+  --inner-highlight: rgba(255, 255, 255, 0.08);
+  --border: #2c3547;
+  --border-strong: #3b475e;
+  --ink: #f8fafc;
+  --muted: #94a3b8;
 
-  --primary: oklch(0.47 0.16 242);
-  --primary-hover: oklch(0.42 0.16 242);
-  --primary-ink: oklch(1 0 0);
+  --hivis: #fb7185;
+  --hivis-hover: #fda4af;
+  --hivis-soft: #3a1929;
+  --hivis-text: #fda4af;
+  --hivis-ink: #240610;
 
-  --hivis: oklch(0.45 0.16 148);
-  --hivis-soft: oklch(0.94 0.04 148);
-  --hivis-ink: oklch(1 0 0);
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-ink: #ffffff;
+  --primary-soft: #172554;
+  --primary-text: #93c5fd;
 
-  --accent: oklch(0.50 0.21 25);
-  --accent-hover: oklch(0.45 0.21 25);
-  --accent-ink: oklch(1 0 0);
+  --sunny: #fbbf24;
+  --sunny-soft: #332612;
+  --mint: #2dd4bf;
+  --mint-soft: #11302c;
 
-  --danger: oklch(0.49 0.21 25);
-  --success: oklch(0.50 0.16 148);
-  --warning: oklch(0.62 0.16 75);
+  --accent: #f43f5e;
+  --accent-hover: #fb7185;
+  --accent-ink: #ffffff;
 
-  --focus-ring: oklch(0.49 0.16 242);
-  --ambient-glow: radial-gradient(60% 45% at 75% 6%, oklch(0.84 0.08 148 / 0.24), transparent 70%),
-    radial-gradient(45% 40% at 15% 24%, oklch(0.84 0.06 242 / 0.16), transparent 72%);
-  --card-shadow: 0 22px 54px -22px rgba(15, 23, 42, 0.14);
+  --danger: #fb7185;
+  --success: #2dd4bf;
+  --warning: #fbbf24;
+
+  --focus-ring: #60a5fa;
+  --ambient-glow: radial-gradient(58% 44% at 76% 8%, rgba(251, 113, 133, 0.16), transparent 68%),
+    radial-gradient(46% 38% at 15% 22%, rgba(59, 130, 246, 0.16), transparent 72%);
+  --shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.62);
+  --card-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.58);
 }
 
 /* Semantic Z-Index Layers — never arbitrary 9999 */
@@ -149,18 +183,27 @@ body {
   outline-offset: 2px;
 }
 
-/* Compact horizontal pill rails for 1-handed thumb scrolling on phones */
+/* Mouse-and-touch friendly horizontal rails with subtle visible scrollbar (never trap desktop users!) */
 .rail-scroll {
   display: flex;
   gap: 0.5rem;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
   scroll-snap-type: x proximity;
 }
 .rail-scroll::-webkit-scrollbar {
-  display: none;
+  height: 5px;
+}
+.rail-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 9999px;
+}
+.rail-scroll::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* Safe area utilities for notched iPhones & bottom home indicator */
@@ -310,7 +353,7 @@ body {
   animation: kromaFlash 280ms var(--ease-expo) forwards;
 }
 
-/* Infinite kinetic lookbook marquee (GPU transform-only) */
+/* Infinite kinetic tilted pastel ribbon marquee (GPU transform-only, actively scrolling!) */
 @keyframes kromaMarquee {
   0% {
     transform: translate3d(0, 0, 0);
@@ -319,11 +362,32 @@ body {
     transform: translate3d(-50%, 0, 0);
   }
 }
+.marquee-ribbon-wrap {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding-block: 1.25rem;
+}
+.marquee-ribbon-tilted {
+  width: 106%;
+  margin-left: -3%;
+  transform: rotate(-1.1deg);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.95rem;
+  background: linear-gradient(90deg, #fff1f5 0%, #eff6ff 50%, #f0fdfa 100%);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme="darkroom"] .marquee-ribbon-tilted {
+  background: linear-gradient(90deg, #2b1623 0%, #15213d 50%, #112b29 100%);
+}
 .animate-kroma-marquee {
   display: flex;
   width: max-content;
-  animation: kromaMarquee 32s linear infinite;
+  will-change: transform;
+  animation: kromaMarquee 26s linear infinite;
 }
+.marquee-ribbon-tilted:hover .animate-kroma-marquee,
 .animate-kroma-marquee:hover {
   animation-play-state: paused;
 }

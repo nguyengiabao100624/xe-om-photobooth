@@ -71,7 +71,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   shutterFlashEnabled: true,
   soundEnabled: true,
   locale: 'vi',
-  theme: 'darkroom',
+  theme: 'lightbox',
   highResDpi: 300,
 };
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowCounterClockwise,
@@ -10,6 +10,7 @@ import {
   ShareNetwork,
   X,
 } from '@phosphor-icons/react';
+import { shutterAudio } from '@/engine/audio/shutterSynth';
 import { triggerBrowserDownload } from '@/engine/export/mediaExporter';
 import { COPY } from '@/i18n/strings';
 import { useBoothStore } from '@/store/useBoothStore';
@@ -29,6 +30,13 @@ export function ExportDoneModal() {
 
   const [donateCollapsed, setDonateCollapsed] = useState(false);
   const [printAnimKey, setPrintAnimKey] = useState(0);
+
+  const isExportDone = booth.fsm.phase === 'export_done' && Boolean(lastExport);
+  useEffect(() => {
+    if (isExportDone) {
+      shutterAudio.play('print');
+    }
+  }, [isExportDone, printAnimKey]);
 
   if (booth.fsm.phase !== 'export_done' || !lastExport) return null;
 

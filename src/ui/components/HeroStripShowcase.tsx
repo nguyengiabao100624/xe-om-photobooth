@@ -33,6 +33,32 @@ interface ShowcasePreset {
 
 const SHOWCASE_PRESETS: readonly ShowcasePreset[] = [
   {
+    id: 'haru',
+    titleVi: 'Harufilm Hồng Đào',
+    titleEn: 'Harufilm Cherry',
+    tagVi: 'Pastel Hàn Quốc · Mịn da tươi tắn',
+    tagEn: 'K-Pastel · Soft Skin Glow',
+    filter: 'harufilm-dreamy',
+    frame: 'cherry-soda',
+    checkInEnabled: false,
+    checkInStatus: 'going-out',
+    caption: 'HARU MOMENT',
+    tiltDeg: -5,
+  },
+  {
+    id: 'timecard',
+    titleVi: 'Hóa Đơn Tan Ca',
+    titleEn: 'Clock-Out Receipt',
+    tagVi: 'Tờ nhiệt Barcode · Giờ thực',
+    tagEn: 'Thermal Barcode · Live Time',
+    filter: 'sunset-saigon',
+    frame: 'xeom-be-yellow',
+    checkInEnabled: true,
+    checkInStatus: 'clock-out',
+    caption: 'SHIFT #08 · OFF DUTY',
+    tiltDeg: -1.5,
+  },
+  {
     id: 'xeom',
     titleVi: 'Xe Ôm Phản Quang',
     titleEn: 'Xe Ôm Hi-Vis',
@@ -43,32 +69,6 @@ const SHOWCASE_PRESETS: readonly ShowcasePreset[] = [
     checkInEnabled: true,
     checkInStatus: 'on-ride',
     caption: 'XE ÔM PTB · SAIGON',
-    tiltDeg: -5,
-  },
-  {
-    id: 'timecard',
-    titleVi: 'Hóa Đơn Tan Ca',
-    titleEn: 'Clock-Out Receipt',
-    tagVi: 'Tờ nhiệt Barcode · Giờ thực',
-    tagEn: 'Thermal Barcode · Live Time',
-    filter: 'photomatic-editorial',
-    frame: 'xeom-be-yellow',
-    checkInEnabled: true,
-    checkInStatus: 'clock-out',
-    caption: 'SHIFT #08 · OFF DUTY',
-    tiltDeg: -1.5,
-  },
-  {
-    id: 'haru',
-    titleVi: 'Harufilm Trong Trẻo',
-    titleEn: 'Harufilm Dreamy',
-    tagVi: 'Pastel Hàn Quốc · Mịn da',
-    tagEn: 'K-Pastel · Soft Skin Glow',
-    filter: 'harufilm-dreamy',
-    frame: 'cherry-soda',
-    checkInEnabled: false,
-    checkInStatus: 'going-out',
-    caption: 'HARU MOMENT',
     tiltDeg: 2.5,
   },
   {
@@ -255,8 +255,8 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
                     borderColor: isSelected ? 'var(--hivis)' : 'var(--border)',
                     backgroundColor: 'var(--surface)',
                     boxShadow: isSelected
-                      ? '0 28px 60px -16px rgba(0, 0, 0, 0.65)'
-                      : '0 16px 34px -14px rgba(0, 0, 0, 0.45)',
+                      ? 'var(--shadow-lg)'
+                      : 'var(--shadow-md)',
                   }}
                 >
                   {imgUrl ? (

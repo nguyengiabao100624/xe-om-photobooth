@@ -6,6 +6,8 @@ import {
   House,
   Moon,
   QrCode,
+  SpeakerHigh,
+  SpeakerSlash,
   Sun,
 } from '@phosphor-icons/react';
 import { COPY } from '@/i18n/strings';
@@ -41,6 +43,13 @@ export function TopNav() {
     });
   };
 
+  const toggleSound = () => {
+    dispatch({
+      type: 'UPDATE_CONFIG',
+      patch: { soundEnabled: !booth.config.soundEnabled },
+    });
+  };
+
   const totalVault = savedCount + checkInCount;
 
   return (
@@ -55,7 +64,7 @@ export function TopNav() {
         ...(isLanding
           ? {}
           : {
-              backgroundColor: 'color-mix(in oklch, var(--bg) 90%, transparent)',
+              backgroundColor: 'color-mix(in oklch, var(--bg) 92%, transparent)',
               backdropFilter: 'blur(16px)',
               borderColor: 'var(--border)',
             }),
@@ -64,17 +73,16 @@ export function TopNav() {
       <div
         className={
           isLanding
-            ? 'mx-auto flex h-14 max-w-6xl items-center justify-between gap-1.5 rounded-full border px-2.5 shadow-[0_12px_36px_-14px_rgba(0,0,0,0.45)] min-[360px]:gap-2 min-[360px]:px-3.5 sm:px-4'
+            ? 'mx-auto flex h-14 max-w-6xl items-center justify-between gap-1.5 rounded-full border px-2.5 min-[360px]:gap-2 min-[360px]:px-3.5 sm:px-4'
             : 'mx-auto flex h-14 max-w-7xl items-center justify-between gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5'
         }
         style={
           isLanding
             ? {
-                backgroundColor: 'color-mix(in oklch, var(--surface) 84%, transparent)',
+                backgroundColor: 'color-mix(in oklch, var(--bg) 88%, transparent)',
                 backdropFilter: 'blur(18px)',
                 borderColor: 'var(--border)',
-                boxShadow:
-                  'inset 0 1px 0 var(--inner-highlight), 0 14px 36px -16px rgba(0,0,0,0.45)',
+                boxShadow: 'inset 0 1px 0 var(--inner-highlight), var(--shadow-md)',
               }
             : undefined
         }
@@ -174,6 +182,22 @@ export function TopNav() {
           >
             <Heart size={15} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             <span className="hidden text-xs font-semibold lg:inline">{t.navSupport}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            data-testid="toggle-sound-btn"
+            className="hidden h-9 w-9 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[400px]:flex"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+            aria-label={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
+            title={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
+          >
+            {booth.config.soundEnabled ? (
+              <SpeakerHigh size={16} weight="regular" aria-hidden="true" />
+            ) : (
+              <SpeakerSlash size={16} weight="regular" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+            )}
           </button>
 
           <button

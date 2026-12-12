@@ -23,7 +23,11 @@ import {
   ALL_CHECKIN_STATUS_IDS,
   CHECKIN_STATUS_CATALOG,
 } from '@/core/checkin/checkinDomain';
-import { ALL_LAYOUT_IDS, LAYOUT_CATALOG } from '@/core/layouts/layoutSolver';
+import {
+  ALL_LAYOUT_IDS,
+  getTargetShotCount,
+  LAYOUT_CATALOG,
+} from '@/core/layouts/layoutSolver';
 import type { CountdownSeconds, RingLightPresetId } from '@/core/types';
 import {
   AR_FACE_PROPS,
@@ -110,6 +114,12 @@ export function CaptureBoothView() {
   const [faceLockCount, setFaceLockCount] = useState(0);
   const [showGrid, setShowGrid] = useState(false);
   const [showPoseCoach, setShowPoseCoach] = useState(true);
+  const [manualPoseOffset, setManualPoseOffset] = useState(0);
+
+  // Silently pre-warm AI 478-pt model on idle so enabling AR props is instant & zero-lag!
+  useEffect(() => {
+    faceArEngine.prewarmIdle();
+  }, []);
 
   useEffect(() => {
     activeArPropRef.current = activeArProp;
@@ -247,7 +257,7 @@ export function CaptureBoothView() {
             ovCanvas.width = canvas.width || srcW;
             ovCanvas.height = canvas.height || srcH;
           }
-          if (now - lastArDetectAt > 68) {
+          if (now - lastArDetectAt > 95) {
             lastArDetectAt = now;
             const faces = faceArEngine.detectOnSource(activeSource, srcW, srcH, true);
             latestFacesRef.current = faces;
@@ -465,7 +475,9 @@ export function CaptureBoothView() {
       ? booth.fsm.shotIndex
       : 0;
   const poseText =
-    (locale === 'vi' ? POSE_COACH_VI : POSE_COACH_EN)[currentShotNum % POSE_COACH_VI.length]!;
+    (locale === 'vi' ? POSE_COACH_VI : POSE_COACH_EN)[
+      (currentShotNum + manualPoseOffset) % POSE_COACH_VI.length
+    ]!;
 
   const countdownRatio =
     booth.fsm.phase === 'countdown' && booth.fsm.totalSeconds > 0
@@ -510,11 +522,12 @@ export function CaptureBoothView() {
 
       {/* Main auto-fit cockpit container */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 px-3 py-2 sm:px-5 sm:py-3 md:grid md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] md:gap-4">
-        {/* CENTER VIEWFINDER — Live WebGL2 + MediaPipe 478-pt AR Overlay + HUD */}
+        {/* CENTER VIEWFINDER — True 4:3 Optical Aspect Ratio (ZERO squashing / ZERO distorted square!) */}
         <div className="relative flex h-full min-h-0 flex-1 flex-col items-center justify-center md:col-span-7 lg:col-span-8">
           <div
-            className="relative flex h-full max-h-full w-full max-w-2xl items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200"
+            className="relative flex aspect-[4/3] max-h-full max-w-full items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200"
             style={{
+              width: 'min(100%, 760px)',
               backgroundColor: '#07080b',
               borderColor:
                 booth.config.ringLight === 'off' ? 'var(--border)' : ringSpec.colorHex,
@@ -752,17 +765,20 @@ export function CaptureBoothView() {
                     </div>
                   </div>
 
-                  {/* Animated Pose Coach Prompt Pill (Bottom of Viewfinder) */}
+                  {/* Interactive Clickable Pose Coach Prompt Pill (tap to cycle cute K-4Cut pose ideas!) */}
                   {showPoseCoach && !isShooting && (
                     <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
-                      <motion.div
+                      <motion.button
+                        type="button"
                         key={poseText}
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        className="rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md"
+                        onClick={() => setManualPoseOffset((n) => (n + 1) % POSE_COACH_VI.length)}
+                        className="pointer-events-auto rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-[1.03] active:scale-95"
+                        title={locale === 'vi' ? 'Bấm để đổi gợi ý tạo dáng' : 'Tap for next pose idea'}
                       >
                         {poseText}
-                      </motion.div>
+                      </motion.button>
                     </div>
                   )}
 
@@ -856,91 +872,156 @@ export function CaptureBoothView() {
           </div>
         </div>
 
-        {/* CONTROL DOCK — Compact thumb-friendly rail on portrait phones, machined dock on landscape/desktop */}
+        {/* CONTROL DOCK — ZERO HIDDEN CONTROLS! 3x2 visible grid on ALL viewports (mouse & touch friendly!) */}
         <aside
           className="flex shrink-0 flex-col gap-2 pb-safe md:col-span-5 md:h-full md:justify-between md:overflow-hidden md:rounded-2xl md:border md:p-3 lg:col-span-4 lg:p-3.5"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
         >
           <div className="flex flex-col gap-2 md:min-h-0 md:flex-1 md:overflow-y-auto">
-            {/* Quick Category Switcher Pills — strict ARIA 1.2 tablist separation */}
-            <div className="rail-scroll items-center">
-              <div
-                className="flex shrink-0 items-center gap-1.5"
-                role="tablist"
-                aria-label="Booth settings"
-              >
-                {[
-                  {
-                    id: 'ar' as const,
-                    icon: MagicWand,
-                    label: locale === 'vi' ? 'AR Mặt' : 'AR Face',
-                    activeBadge: activeArProp !== 'none',
-                  },
-                  {
-                    id: 'checkin' as const,
-                    icon: Clock,
-                    label: t.booth.checkIn,
-                    activeBadge: booth.studio.checkIn.enabled,
-                  },
-                  {
-                    id: 'filter' as const,
-                    icon: Sparkle,
-                    label: t.booth.filter,
-                    activeBadge: booth.studio.filter.preset !== 'original',
-                  },
-                  {
-                    id: 'layout' as const,
-                    icon: FilmStrip,
-                    label: t.booth.layout,
-                    activeBadge: false,
-                  },
-                  {
-                    id: 'light' as const,
-                    icon: Lightbulb,
-                    label: t.booth.ringLight,
-                    activeBadge: booth.config.ringLight !== 'off',
-                  },
-                ].map((tab) => {
-                  const Icon = tab.icon;
-                  const open = quickPanel === tab.id;
+            {/* ALL 5 Booth Setting Tabs 100% Visible At Once with FULL labels (ZERO cutoff / ZERO ellipsis!) */}
+            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Booth settings">
+              {[
+                {
+                  id: 'ar' as const,
+                  icon: MagicWand,
+                  label: locale === 'vi' ? 'AR Mặt' : 'AR Face',
+                  activeBadge: activeArProp !== 'none',
+                },
+                {
+                  id: 'checkin' as const,
+                  icon: Clock,
+                  label: t.booth.checkIn,
+                  activeBadge: booth.studio.checkIn.enabled,
+                },
+                {
+                  id: 'filter' as const,
+                  icon: Sparkle,
+                  label: t.booth.filter,
+                  activeBadge: booth.studio.filter.preset !== 'original',
+                },
+                {
+                  id: 'layout' as const,
+                  icon: FilmStrip,
+                  label: t.booth.layout,
+                  activeBadge: false,
+                },
+                {
+                  id: 'light' as const,
+                  icon: Lightbulb,
+                  label: t.booth.ringLight,
+                  activeBadge: booth.config.ringLight !== 'off',
+                },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const open = quickPanel === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={open}
+                    disabled={isShooting}
+                    onClick={() => setQuickPanel(open ? 'none' : tab.id)}
+                    className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition-all duration-200 active:scale-[0.97] disabled:opacity-40 sm:text-xs"
+                    style={{
+                      backgroundColor: open ? 'var(--hivis)' : 'var(--bg)',
+                      color: open ? 'var(--hivis-ink)' : 'var(--ink)',
+                      borderColor: open ? 'var(--hivis)' : 'var(--border)',
+                    }}
+                  >
+                    <Icon size={14} weight={open ? 'fill' : 'regular'} className="shrink-0" aria-hidden="true" />
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    {tab.activeBadge && !open && (
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: 'var(--hivis)' }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Always-Visible Quick Action Strip: Upload + Pick-Best (Shoot Extra -> Pick Favorite) + Quick Timer */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isShooting}
+                  onClick={() => uploadInputRef.current?.click()}
+                  className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-colors hover:border-[var(--primary)] disabled:opacity-40"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+                >
+                  <ImageIcon size={14} weight="bold" style={{ color: 'var(--primary)' }} aria-hidden="true" />
+                  <span>{locale === 'vi' ? 'Tải ảnh' : 'Upload'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isShooting}
+                  data-testid="quick-pick-best-toggle"
+                  aria-pressed={booth.config.captureMode === 'pick-best'}
+                  onClick={() =>
+                    dispatch({
+                      type: 'UPDATE_CONFIG',
+                      patch: {
+                        captureMode:
+                          booth.config.captureMode === 'exact' ? 'pick-best' : 'exact',
+                      },
+                    })
+                  }
+                  title={
+                    locale === 'vi'
+                      ? 'Chụp dư thêm ảnh rồi chọn những tấm đẹp nhất đưa vào Studio'
+                      : 'Shoot extra frames and pick your best ones before Studio'
+                  }
+                  className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-all active:scale-[0.97] disabled:opacity-40"
+                  style={{
+                    backgroundColor:
+                      booth.config.captureMode === 'pick-best' ? 'var(--hivis-soft)' : 'var(--bg)',
+                    color:
+                      booth.config.captureMode === 'pick-best' ? 'var(--hivis-text)' : 'var(--ink)',
+                    borderColor:
+                      booth.config.captureMode === 'pick-best' ? 'var(--hivis)' : 'var(--border)',
+                  }}
+                >
+                  <Sliders size={13} weight="bold" aria-hidden="true" />
+                  <span>
+                    {booth.config.captureMode === 'pick-best'
+                      ? locale === 'vi'
+                        ? `Chụp ${getTargetShotCount(booth.config.layoutId, 'pick-best')} chọn ${layoutMeta.slotCount}`
+                        : `Shoot ${getTargetShotCount(booth.config.layoutId, 'pick-best')} pick ${layoutMeta.slotCount}`
+                      : locale === 'vi'
+                        ? `Chụp ${layoutMeta.slotCount} tấm`
+                        : `${layoutMeta.slotCount} shots`}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                {([0, 3, 5] as const).map((sec) => {
+                  const active = booth.config.countdownSeconds === sec;
                   return (
                     <button
-                      key={tab.id}
+                      key={sec}
                       type="button"
-                      role="tab"
-                      aria-selected={open}
                       disabled={isShooting}
-                      onClick={() => setQuickPanel(open ? 'none' : tab.id)}
-                      className="flex min-h-[38px] shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all duration-200 active:scale-[0.97] disabled:opacity-40"
+                      onClick={() =>
+                        dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
+                      }
+                      className="font-mono-tabular min-h-[28px] min-w-[30px] rounded-full border px-2 text-[11px] font-bold transition-colors"
                       style={{
-                        backgroundColor: open ? 'var(--primary)' : 'var(--surface)',
-                        color: open ? 'var(--primary-ink)' : 'var(--ink)',
-                        borderColor: open ? 'var(--primary)' : 'var(--border)',
+                        backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                        color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                        borderColor: active ? 'var(--primary)' : 'var(--border)',
                       }}
                     >
-                      <Icon size={15} weight={open ? 'fill' : 'regular'} aria-hidden="true" />
-                      <span>{tab.label}</span>
-                      {tab.activeBadge && !open && (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: 'var(--hivis)' }}
-                        />
-                      )}
+                      {sec === 0 ? '0s' : `${sec}s`}
                     </button>
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                disabled={isShooting}
-                onClick={() => uploadInputRef.current?.click()}
-                className="flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold disabled:opacity-40"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-              >
-                <ImageIcon size={15} weight="regular" aria-hidden="true" />
-                <span>{t.booth.uploadMode}</span>
-              </button>
             </div>
 
             {/* Compact Readiness Summary on Landscape/Desktop when quick tray is collapsed */}
@@ -948,7 +1029,7 @@ export function CaptureBoothView() {
               <div
                 className="hidden flex-col gap-2.5 rounded-2xl border p-3 md:flex"
                 style={{
-                  backgroundColor: 'var(--surface)',
+                  backgroundColor: 'var(--bg)',
                   borderColor: 'var(--border)',
                   boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
                 }}
@@ -962,7 +1043,7 @@ export function CaptureBoothView() {
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
                     <p style={{ color: 'var(--muted)' }}>{locale === 'vi' ? 'AR Nhận diện mặt' : 'AI Face AR'}</p>
                     <p className="mt-0.5 truncate font-bold">
                       {activeArProp === 'none'
@@ -974,7 +1055,7 @@ export function CaptureBoothView() {
                           : AR_FACE_PROPS.find((p) => p.id === activeArProp)?.labelEn}
                     </p>
                   </div>
-                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}>
+                  <div className="rounded-xl border px-2.5 py-2" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
                     <p style={{ color: 'var(--muted)' }}>{locale === 'vi' ? 'Chất màu WebGL2' : 'WebGL2 Look'}</p>
                     <p className="mt-0.5 truncate font-bold">
                       {locale === 'vi'
@@ -988,7 +1069,7 @@ export function CaptureBoothView() {
                     type="button"
                     onClick={() => setQuickPanel('ar')}
                     className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:border-[var(--hivis)]"
-                    style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                   >
                     {locale === 'vi' ? 'Mở AR Mặt' : 'Open AI AR'}
                   </button>
@@ -996,7 +1077,7 @@ export function CaptureBoothView() {
                     type="button"
                     onClick={() => setQuickPanel('filter')}
                     className="rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:border-[var(--hivis)]"
-                    style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                   >
                     {locale === 'vi' ? 'Chọn chất màu' : 'Pick Filter'}
                   </button>
@@ -1004,12 +1085,12 @@ export function CaptureBoothView() {
               </div>
             )}
 
-            {/* Active Quick-Tray */}
+            {/* Active Quick-Tray — Full visible wrapping grids (ZERO unscrollable horizontal cutoff!) */}
             {quickPanel !== 'none' && (
               <div
                 className="rounded-2xl border p-2.5"
                 style={{
-                  backgroundColor: 'var(--surface)',
+                  backgroundColor: 'var(--bg)',
                   borderColor: 'var(--border)',
                   boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
                 }}
@@ -1019,14 +1100,14 @@ export function CaptureBoothView() {
                     <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
                       <span className="font-bold">
                         {locale === 'vi'
-                          ? 'AR Nhận diện khuôn mặt thời gian thực (478 điểm)'
-                          : 'Real-Time AI Face AR Props (478-pt)'}
+                          ? 'AR Nhận diện khuôn mặt (478 điểm)'
+                          : 'AI Face AR Props (478-pt)'}
                       </span>
-                      <span className="font-mono-tabular" style={{ color: 'var(--hivis)' }}>
+                      <span className="font-mono-tabular font-bold" style={{ color: 'var(--hivis)' }}>
                         {activeArProp === 'none' ? 'OFF' : 'ON'}
                       </span>
                     </div>
-                    <div className="rail-scroll">
+                    <div className="grid max-h-[124px] grid-cols-4 gap-1.5 overflow-y-auto pr-0.5 md:max-h-[260px] md:grid-cols-2 lg:grid-cols-4">
                       {AR_FACE_PROPS.map((prop) => {
                         const active = activeArProp === prop.id;
                         const stickerDef = prop.stickerId
@@ -1039,20 +1120,20 @@ export function CaptureBoothView() {
                             disabled={isShooting}
                             data-testid={`booth-ar-${prop.id}`}
                             onClick={() => setActiveArProp(prop.id)}
-                            className="flex min-h-[56px] min-w-[76px] shrink-0 snap-start flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center transition-all active:scale-[0.96]"
+                            className="flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-center transition-all active:scale-[0.96]"
                             style={{
-                              backgroundColor: active ? 'var(--hivis-soft)' : 'var(--bg)',
+                              backgroundColor: active ? 'var(--hivis-soft)' : 'var(--surface)',
                               borderColor: active ? 'var(--hivis)' : 'var(--border)',
                             }}
                           >
                             {stickerDef ? (
-                              <StickerThumb sticker={stickerDef} size={26} />
+                              <StickerThumb sticker={stickerDef} size={24} />
                             ) : prop.id === 'ar-blush-sparkle' ? (
-                              <Sparkle size={22} weight="fill" style={{ color: '#fb7185' }} />
+                              <Sparkle size={20} weight="fill" style={{ color: '#e11d48' }} />
                             ) : (
-                              <X size={18} style={{ color: 'var(--muted)' }} />
+                              <X size={16} style={{ color: 'var(--muted)' }} />
                             )}
-                            <span className="max-w-[74px] truncate text-[10px] font-bold">
+                            <span className="w-full truncate text-[10px] font-bold">
                               {locale === 'vi' ? prop.labelVi : prop.labelEn}
                             </span>
                           </button>
@@ -1085,7 +1166,7 @@ export function CaptureBoothView() {
                       </span>
                     </div>
 
-                    <div className="rail-scroll">
+                    <div className="flex max-h-[118px] flex-wrap gap-1.5 overflow-y-auto pr-0.5 md:max-h-[260px]">
                       {ALL_CHECKIN_STATUS_IDS.map((statusId) => {
                         const spec = CHECKIN_STATUS_CATALOG[statusId];
                         const active =
@@ -1102,9 +1183,9 @@ export function CaptureBoothView() {
                                 patch: { enabled: true, status: statusId },
                               })
                             }
-                            className="flex min-h-[36px] shrink-0 snap-start items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors"
+                            className="flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors"
                             style={{
-                              backgroundColor: active ? spec.badgeBgHex : 'var(--bg)',
+                              backgroundColor: active ? spec.badgeBgHex : 'var(--surface)',
                               color: active ? spec.badgeTextHex : 'var(--ink)',
                               borderColor: active ? spec.accentHex : 'var(--border)',
                             }}
@@ -1119,54 +1200,97 @@ export function CaptureBoothView() {
                 )}
 
                 {quickPanel === 'filter' && (
-                  <div className="rail-scroll">
-                    {ALL_FILTER_IDS.map((fid) => {
-                      const spec = FILTER_PRESETS[fid];
-                      const active = booth.studio.filter.preset === fid;
-                      return (
-                        <button
-                          key={fid}
-                          type="button"
-                          disabled={isShooting}
-                          data-testid={`booth-filter-${fid}`}
-                          onClick={() =>
-                            dispatch({
-                              type: 'UPDATE_STUDIO',
-                              studio: {
-                                ...booth.studio,
-                                filter: {
-                                  ...booth.studio.filter,
-                                  preset: fid,
-                                  glow: spec.defaultGlow,
-                                  skinSmooth: spec.defaultSkinSmooth,
-                                  grain: spec.defaultGrain,
-                                  vignette: spec.defaultVignette,
+                  <div className="space-y-2.5">
+                    <div className="grid max-h-[126px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5 md:max-h-[210px]">
+                      {ALL_FILTER_IDS.map((fid) => {
+                        const spec = FILTER_PRESETS[fid];
+                        const active = booth.studio.filter.preset === fid;
+                        return (
+                          <button
+                            key={fid}
+                            type="button"
+                            disabled={isShooting}
+                            data-testid={`booth-filter-${fid}`}
+                            onClick={() =>
+                              dispatch({
+                                type: 'UPDATE_STUDIO',
+                                studio: {
+                                  ...booth.studio,
+                                  filter: {
+                                    ...booth.studio.filter,
+                                    preset: fid,
+                                    glow: spec.defaultGlow,
+                                    skinSmooth: spec.defaultSkinSmooth,
+                                    grain: spec.defaultGrain,
+                                    vignette: spec.defaultVignette,
+                                  },
                                 },
-                              },
-                            })
-                          }
-                          className="flex min-h-[38px] shrink-0 snap-start items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold"
-                          style={{
-                            backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
-                            color: active ? 'var(--primary-ink)' : 'var(--ink)',
-                            borderColor: active ? 'var(--primary)' : 'var(--border)',
-                          }}
-                        >
-                          <span
-                            className="h-4 w-4 rounded-full border border-white/30"
-                            style={{ background: spec.swatchGradient }}
-                            aria-hidden="true"
+                              })
+                            }
+                            className="flex min-h-[36px] items-center gap-2 rounded-xl border px-2 text-left text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            <span
+                              className="h-4 w-4 shrink-0 rounded-full border border-black/15"
+                              style={{ background: spec.swatchGradient }}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Live Beauty & Exposure Quick Controls right inside Booth! */}
+                    <div
+                      className="space-y-1.5 rounded-xl border p-2"
+                      style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    >
+                      {[
+                        { key: 'skinSmooth' as const, vi: 'Mịn da', en: 'Smooth', min: 0, max: 1, step: 0.05 },
+                        { key: 'glow' as const, vi: 'Phát sáng', en: 'Glow', min: 0, max: 1, step: 0.05 },
+                        { key: 'brightness' as const, vi: 'Độ sáng', en: 'Bright', min: -0.25, max: 0.25, step: 0.02 },
+                      ].map((sl) => (
+                        <label key={sl.key} className="flex items-center gap-2 text-[11px]">
+                          <span className="w-16 shrink-0 font-semibold" style={{ color: 'var(--muted)' }}>
+                            {locale === 'vi' ? sl.vi : sl.en}
+                          </span>
+                          <input
+                            type="range"
+                            min={sl.min}
+                            max={sl.max}
+                            step={sl.step}
+                            value={booth.studio.filter[sl.key]}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'UPDATE_STUDIO',
+                                studio: {
+                                  ...booth.studio,
+                                  filter: {
+                                    ...booth.studio.filter,
+                                    [sl.key]: Number(e.target.value),
+                                  },
+                                },
+                              })
+                            }
+                            className="flex-1 accent-[var(--hivis)]"
                           />
-                          <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
-                        </button>
-                      );
-                    })}
+                          <span className="font-mono-tabular w-7 text-right text-[10px]">
+                            {Math.round(booth.studio.filter[sl.key] * 100)}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
                 )}
 
                 {quickPanel === 'layout' && (
                   <div className="flex flex-col gap-2">
-                    <div className="rail-scroll">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {ALL_LAYOUT_IDS.map((lid) => {
                         const meta = LAYOUT_CATALOG[lid];
                         const active = booth.config.layoutId === lid;
@@ -1179,14 +1303,14 @@ export function CaptureBoothView() {
                             onClick={() =>
                               dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
                             }
-                            className="flex min-h-[38px] shrink-0 snap-start flex-col items-start justify-center rounded-xl border px-3 py-1 text-left"
+                            className="flex min-h-[36px] items-center rounded-xl border px-2.5 py-1 text-left"
                             style={{
-                              backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
                               color: active ? 'var(--primary-ink)' : 'var(--ink)',
                               borderColor: active ? 'var(--primary)' : 'var(--border)',
                             }}
                           >
-                            <span className="text-xs font-bold">
+                            <span className="truncate text-[11px] font-bold">
                               {locale === 'vi' ? meta.labelVi : meta.labelEn}
                             </span>
                           </button>
@@ -1209,7 +1333,7 @@ export function CaptureBoothView() {
                             className="font-mono-tabular min-h-[30px] min-w-[32px] rounded-lg border px-1.5 text-[11px] font-bold"
                             style={{
                               backgroundColor:
-                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--bg)',
+                                booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--surface)',
                               color:
                                 booth.config.countdownSeconds === sec ? 'var(--hivis-ink)' : 'var(--ink)',
                               borderColor:
@@ -1237,7 +1361,7 @@ export function CaptureBoothView() {
                         className="flex min-h-[30px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold"
                         style={{
                           backgroundColor:
-                            booth.config.captureMode === 'pick-best' ? 'var(--primary)' : 'var(--bg)',
+                            booth.config.captureMode === 'pick-best' ? 'var(--primary)' : 'var(--surface)',
                           color:
                             booth.config.captureMode === 'pick-best' ? 'var(--primary-ink)' : 'var(--ink)',
                           borderColor: 'var(--border)',
@@ -1256,7 +1380,7 @@ export function CaptureBoothView() {
 
                 {quickPanel === 'light' && (
                   <div className="flex flex-col gap-2">
-                    <div className="rail-scroll">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-2">
                       {RING_OPTIONS.map((rid) => {
                         const spec = RING_LIGHT_PRESETS[rid];
                         const active = booth.config.ringLight === rid;
@@ -1267,19 +1391,19 @@ export function CaptureBoothView() {
                             onClick={() =>
                               dispatch({ type: 'UPDATE_CONFIG', patch: { ringLight: rid } })
                             }
-                            className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold"
+                            className="flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2 text-[11px] font-semibold"
                             style={{
-                              backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
                               color: active ? 'var(--primary-ink)' : 'var(--ink)',
                               borderColor: active ? 'var(--primary)' : 'var(--border)',
                             }}
                           >
                             <span
-                              className="h-3.5 w-3.5 rounded-full border border-black/25"
+                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/20"
                               style={{ backgroundColor: spec.colorHex }}
                               aria-hidden="true"
                             />
-                            <span>{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
+                            <span className="truncate">{locale === 'vi' ? spec.labelVi : spec.labelEn}</span>
                           </button>
                         );
                       })}

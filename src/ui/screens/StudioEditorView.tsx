@@ -137,6 +137,9 @@ interface ExportCardMeta {
   labelEn: string;
   subVi: string;
   subEn: string;
+  badgeVi?: string;
+  badgeEn?: string;
+  hot: boolean;
   kind: 'image' | 'print' | 'motion';
 }
 
@@ -145,64 +148,80 @@ const EXPORT_ITEMS: readonly ExportCardMeta[] = [
     format: 'png-300dpi',
     labelVi: 'Ảnh gốc PNG 300 DPI',
     labelEn: 'Original 300-DPI PNG',
-    subVi: 'Nét căng không nén · chuẩn lưu giữ',
-    subEn: 'Lossless studio master print',
+    subVi: 'Đúng tỷ lệ thật · nét căng không nén',
+    subEn: 'True aspect ratio · lossless 300-DPI master',
+    badgeVi: 'HOT',
+    badgeEn: 'HOT',
+    hot: true,
     kind: 'image',
   },
   {
     format: 'story-9x16-png',
-    labelVi: 'Card Story 9:16 (IG / TikTok)',
-    labelEn: '9:16 Story Card (IG / TikTok)',
-    subVi: 'Nền studio sẵn sàng đăng Story',
-    subEn: 'Framed 1080×1920 vertical story',
+    labelVi: 'Poster Story 9:16 (IG / TikTok)',
+    labelEn: '9:16 Editorial Story Poster',
+    subVi: 'Bố cục tạp chí đầy khung 1080×1920 · không chừa khoảng trống',
+    subEn: 'Full-bleed 1080×1920 editorial spread · zero empty margins',
+    badgeVi: 'HOT',
+    badgeEn: 'HOT',
+    hot: true,
     kind: 'image',
-  },
-  {
-    format: 'print-4x6-pdf',
-    labelVi: 'Bản In 4×6 Inch (PDF)',
-    labelEn: '4×6 Inch Print Sheet (PDF)',
-    subVi: 'Ghép sẵn 2 dải có đường cắt in tại nhà',
-    subEn: 'Home/kiosk 2-up print PDF with cut line',
-    kind: 'print',
-  },
-  {
-    format: 'print-4x6-png',
-    labelVi: 'Bản In 4×6 Inch (PNG)',
-    labelEn: '4×6 Inch Print Sheet (PNG)',
-    subVi: 'Đem ra tiệm ảnh in ngay khổ 10×15cm',
-    subEn: '1200×1800 lab-ready 4×6 photo sheet',
-    kind: 'print',
   },
   {
     format: 'gif-boomerang',
     labelVi: 'Ảnh động Boomerang GIF',
     labelEn: 'Animated Boomerang GIF',
-    subVi: 'Ghép chuyển động mượt chạy Web Worker',
-    subEn: 'Looping motion reel via Web Worker',
+    subVi: 'Khoảnh khắc nhúc nhích mượt như máy Hàn',
+    subEn: 'Smooth looping motion reel via Web Worker',
+    badgeVi: 'HOT',
+    badgeEn: 'HOT',
+    hot: true,
     kind: 'motion',
+  },
+  {
+    format: 'print-4x6-pdf',
+    labelVi: 'Bản In 4×6 Inch (PDF)',
+    labelEn: '4×6 Inch Print Sheet (PDF)',
+    subVi: 'Ghép sẵn 2 dải có đường cắt mang đi in',
+    subEn: '2-up 4×6 photo paper PDF with cut guide',
+    badgeVi: 'IN ẤN',
+    badgeEn: 'PRINT',
+    hot: true,
+    kind: 'print',
   },
   {
     format: 'video-live',
-    labelVi: 'Video Live Moment (MP4/WebM)',
-    labelEn: 'Live Moment Video (MP4/WebM)',
-    subVi: 'Khoảnh khắc tạo dáng như máy Life4Cut',
-    subEn: 'Live video reel like Life4Cut',
+    labelVi: 'Video Live (MP4/WebM)',
+    labelEn: 'Live Video (MP4/WebM)',
+    subVi: 'Clip tạo dáng Life4Cut',
+    subEn: 'Life4Cut live video reel',
+    hot: false,
     kind: 'motion',
   },
   {
+    format: 'print-4x6-png',
+    labelVi: 'Bản In 4×6 (PNG)',
+    labelEn: '4×6 Sheet (PNG)',
+    subVi: 'Khổ tiệm ảnh 10×15cm',
+    subEn: 'Lab-ready 1200×1800 PNG',
+    hot: false,
+    kind: 'print',
+  },
+  {
     format: 'jpg-high',
-    labelVi: 'Ảnh JPEG nhẹ (95%)',
-    labelEn: 'High-Quality JPEG (95%)',
-    subVi: 'Nhẹ dung lượng để gửi Zalo/Messenger nhanh',
-    subEn: 'Lightweight for fast chat sharing',
+    labelVi: 'JPEG nhẹ (95%)',
+    labelEn: 'Fast JPEG (95%)',
+    subVi: 'Gửi Zalo/Messenger nhanh',
+    subEn: 'Fast lightweight sharing',
+    hot: false,
     kind: 'image',
   },
   {
     format: 'webp-high',
-    labelVi: 'Ảnh WebP hiện đại',
-    labelEn: 'Modern WebP Image',
-    subVi: 'Siêu gọn nhẹ cho web & blog',
-    subEn: 'Compact modern web format',
+    labelVi: 'WebP siêu nhẹ',
+    labelEn: 'Compact WebP',
+    subVi: 'Tối ưu dung lượng nhỏ',
+    subEn: 'Ultra-compact web image',
+    hot: false,
     kind: 'image',
   },
 ];
@@ -1225,7 +1244,7 @@ export function StudioEditorView() {
               <>
                 <div>
                   <p className="mb-2 text-xs font-bold">{t.booth.layout}</p>
-                  <div className="rail-scroll">
+                  <div className="flex flex-wrap gap-1.5">
                     {ALL_LAYOUT_IDS.map((lid) => {
                       const meta = LAYOUT_CATALOG[lid];
                       const active = booth.studio.layoutId === lid;
@@ -1236,7 +1255,7 @@ export function StudioEditorView() {
                           onClick={() =>
                             dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
                           }
-                          className="min-h-[34px] shrink-0 rounded-xl border px-2.5 text-xs font-semibold transition-all active:scale-[0.97]"
+                          className="min-h-[32px] rounded-xl border px-2.5 text-xs font-semibold transition-all active:scale-[0.97]"
                           style={{
                             backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
                             color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1252,7 +1271,7 @@ export function StudioEditorView() {
 
                 {/* Categorized 24+ frames with VISUAL MINI-STRIP THUMBNAILS */}
                 <div className="space-y-2.5">
-                  <div className="rail-scroll">
+                  <div className="flex flex-wrap gap-1.5">
                     {FRAME_CATEGORIES.map((cat) => (
                       <button
                         key={cat.id}
@@ -1917,7 +1936,7 @@ export function StudioEditorView() {
             {/* TAB 3: LIVE PHOTO-APPLIED 20 WEBGL2 COLOR LOOKS + 8 SLIDERS */}
             {activeTab === 'color' && (
               <div className="space-y-3">
-                <div className="rail-scroll">
+                <div className="flex flex-wrap gap-1.5">
                   {FILTER_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
@@ -2002,8 +2021,8 @@ export function StudioEditorView() {
                             {locale === 'vi' ? spec.labelVi : spec.labelEn}
                           </span>
                           <span
-                            className="font-mono-tabular shrink-0 text-[9px] font-bold opacity-75"
-                            style={{ color: active ? 'var(--hivis)' : 'var(--muted)' }}
+                            className="font-mono-tabular shrink-0 text-[9px] font-bold"
+                            style={{ color: active ? 'var(--hivis-text)' : 'var(--muted)' }}
                           >
                             {spec.badge}
                           </span>
@@ -2297,7 +2316,7 @@ export function StudioEditorView() {
 
                 {/* Categorized 42 Vector Stickers & Props with LIVE rendered thumbnails! */}
                 <div className="space-y-2">
-                  <div className="rail-scroll">
+                  <div className="flex flex-wrap gap-1.5">
                     {STICKER_CATEGORIES.map((cat) => (
                       <button
                         key={cat.id}
@@ -2571,46 +2590,89 @@ export function StudioEditorView() {
                   ))}
                 </div>
 
-                {EXPORT_ITEMS.map((item) => (
-                  <button
-                    key={item.format}
-                    type="button"
-                    data-testid={`export-btn-${item.format}`}
-                    disabled={isExporting}
-                    onClick={() => dispatch({ type: 'START_EXPORT', format: item.format })}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--hivis)] active:scale-[0.99] disabled:opacity-40"
-                    style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-                        style={{ backgroundColor: 'var(--surface-2)' }}
-                      >
-                        {item.kind === 'print' ? (
-                          <Printer size={18} aria-hidden="true" />
-                        ) : item.kind === 'motion' ? (
-                          <VideoCamera size={18} aria-hidden="true" />
-                        ) : (
-                          <DownloadSimple size={18} aria-hidden="true" />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold sm:text-sm">
-                          {locale === 'vi' ? item.labelVi : item.labelEn}
-                        </p>
-                        <p className="truncate text-[11px]" style={{ color: 'var(--muted)' }}>
-                          {locale === 'vi' ? item.subVi : item.subEn}
-                        </p>
+                {/* 4 Curated HOT Export Options */}
+                <div className="space-y-2">
+                  {EXPORT_ITEMS.filter((it) => it.hot).map((item) => (
+                    <button
+                      key={item.format}
+                      type="button"
+                      data-testid={`export-btn-${item.format}`}
+                      disabled={isExporting}
+                      onClick={() => dispatch({ type: 'START_EXPORT', format: item.format })}
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--hivis)] active:scale-[0.99] disabled:opacity-40"
+                      style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+                          style={{ backgroundColor: 'var(--hivis-soft)', color: 'var(--hivis-text)' }}
+                        >
+                          {item.kind === 'print' ? (
+                            <Printer size={18} aria-hidden="true" />
+                          ) : item.kind === 'motion' ? (
+                            <VideoCamera size={18} aria-hidden="true" />
+                          ) : (
+                            <DownloadSimple size={18} aria-hidden="true" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-xs font-bold sm:text-sm">
+                              {locale === 'vi' ? item.labelVi : item.labelEn}
+                            </p>
+                            {item.badgeVi && (
+                              <span
+                                className="font-mono-tabular shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold"
+                                style={{ backgroundColor: 'var(--hivis-soft)', color: 'var(--hivis-text)' }}
+                              >
+                                {locale === 'vi' ? item.badgeVi : item.badgeEn}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px]" style={{ color: 'var(--muted)' }}>
+                            {locale === 'vi' ? item.subVi : item.subEn}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <DownloadSimple
-                      size={17}
-                      weight="bold"
-                      style={{ color: 'var(--hivis)' }}
-                      aria-hidden="true"
-                    />
-                  </button>
-                ))}
+                      <DownloadSimple
+                        size={17}
+                        weight="bold"
+                        style={{ color: 'var(--hivis)' }}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+
+                {/* Compact Secondary Pro Formats */}
+                <div className="pt-1">
+                  <p className="mb-1.5 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                    {locale === 'vi' ? 'Định dạng bổ sung khác' : 'More formats'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {EXPORT_ITEMS.filter((it) => !it.hot).map((item) => (
+                      <button
+                        key={item.format}
+                        type="button"
+                        data-testid={`export-btn-${item.format}`}
+                        disabled={isExporting}
+                        onClick={() => dispatch({ type: 'START_EXPORT', format: item.format })}
+                        className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors hover:border-[var(--primary)] active:scale-[0.98] disabled:opacity-40"
+                        style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-bold">
+                            {locale === 'vi' ? item.labelVi : item.labelEn}
+                          </p>
+                          <p className="truncate text-[10px]" style={{ color: 'var(--muted)' }}>
+                            {locale === 'vi' ? item.subVi : item.subEn}
+                          </p>
+                        </div>
+                        <DownloadSimple size={14} className="shrink-0" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </div>

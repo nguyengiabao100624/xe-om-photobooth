@@ -532,7 +532,11 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
     }
 
     if (format === 'story-9x16-png') {
-      const storyCanvas = composeStoryCard9x16(stripCanvas, theme);
+      const storyCanvas = await composeStoryCard9x16(stripCanvas, theme, {
+        studio,
+        capturedPool,
+        locale,
+      });
       onProgress?.(82);
       throwIfAborted(signal);
       try {

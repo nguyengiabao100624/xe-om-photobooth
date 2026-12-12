@@ -4,14 +4,18 @@ import {
   ArrowRight,
   ArrowUpRight,
   Camera,
+  CheckCircle,
   Clock,
   DeviceMobile,
+  DownloadSimple,
   FilmStrip,
   Heart,
   Image as ImageIcon,
   LockSimple,
+  Palette,
   Printer,
   QrCode,
+  ShieldCheck,
   Sliders,
   Sparkle,
 } from '@phosphor-icons/react';
@@ -27,27 +31,29 @@ import { BeforeAfterFilterLab } from '@/ui/components/BeforeAfterFilterLab';
 import { HeroStripShowcase } from '@/ui/components/HeroStripShowcase';
 
 const MARQUEE_TAGS_VI = [
-  '25+ KHUNG THIẾT KẾ 300 DPI',
-  '20 CHẤT MÀU WEBGL2 STUDIO',
-  '42 STICKER & PHỤ KIỆN VECTOR',
-  'CHẤM CÔNG VÔ LÀM · TAN CA · ĐI CHƠI',
-  'HÓA ĐƠN BARCODE GIỜ THỰC',
-  'CHỤP 6 CHỌN 4 & CHỤP LẠI TỪNG Ô',
-  'BẢN IN 4×6 PDF & STORY 9:16',
-  'BOOMERANG GIF & LIVE MOMENT VIDEO',
-  '100% OFFLINE · 0 BYTE LÊN SERVER',
+  'KOREAN 4-CUT',
+  'HARU GLOW',
+  '300 DPI CHUẨN IN',
+  'CHẤM CÔNG GIỜ THỰC',
+  'CHỤP 6 CHỌN 4',
+  'SAIGON SUNSHINE',
+  'POSE · FLASH · PRINT',
+  'BOOMERANG GIF',
+  'POSTER STORY 9:16',
+  '100% TẠI MÁY · RIÊNG TƯ',
 ];
 
 const MARQUEE_TAGS_EN = [
-  '25+ 300-DPI DESIGNER FRAMES',
-  '20 WEBGL2 STUDIO COLOR LUTS',
-  '42 CRISP VECTOR STICKERS & PROPS',
-  'DAILY CHECK-IN TIME-CARD MODE',
-  'LIVE BARCODE RECEIPT STAMPS',
-  'SHOOT 6 PICK 4 & PER-SLOT RETAKE',
-  '4×6 PRINT PDF & 9:16 STORY CARD',
-  'BOOMERANG GIF & LIVE MOMENT VIDEO',
-  '100% OFFLINE · ZERO CLOUD UPLOAD',
+  'KOREAN 4-CUT',
+  'HARU GLOW',
+  '300 DPI PRINT READY',
+  'LIVE CHECK-IN STAMP',
+  'SHOOT 6 PICK 4',
+  'SAIGON SUNSHINE',
+  'POSE · FLASH · PRINT',
+  'BOOMERANG GIF',
+  '9:16 EDITORIAL STORY',
+  '100% LOCAL · ZERO UPLOAD',
 ];
 
 export function LandingPage() {
@@ -182,14 +188,14 @@ export function LandingPage() {
               </span>
             </div>
 
-            <h1 className="font-display max-w-2xl text-[clamp(2.05rem,5.2vw,3.6rem)] font-bold leading-[1.06]">
+            <h1 className="font-display max-w-2xl text-[clamp(2.25rem,5.2vw,3.85rem)] font-extrabold leading-[1.08] tracking-[-0.03em]">
               {t.heroTitleLine1}
               <br />
               <span style={{ color: 'var(--hivis)' }}>{t.heroTitleLine2}</span>
             </h1>
 
             <p
-              className="max-w-xl text-base leading-relaxed sm:text-lg"
+              className="max-w-xl text-base leading-relaxed sm:text-[17px]"
               style={{ color: 'var(--muted)' }}
             >
               {t.heroDesc}
@@ -201,7 +207,7 @@ export function LandingPage() {
                 type="button"
                 data-testid="hero-start-booth"
                 onClick={() => dispatch({ type: 'ENTER_BOOTH' })}
-                className="btn-studio btn-hivis group w-full !min-h-[54px] !py-1.5 !pl-6 !pr-2 !text-base sm:w-auto"
+                className="btn-studio btn-hivis group w-full !min-h-[54px] !py-1.5 !pl-6 !pr-2 !text-base shadow-sm sm:w-auto"
               >
                 <Camera size={20} weight="bold" aria-hidden="true" />
                 <span>{t.heroCtaPrimary}</span>
@@ -220,7 +226,7 @@ export function LandingPage() {
                     enableCheckIn: true,
                   })
                 }
-                className="btn-studio btn-primary w-full !min-h-[54px] !px-5 sm:w-auto"
+                className="btn-studio btn-primary w-full !min-h-[54px] !px-5 !text-[15px] sm:w-auto"
               >
                 <Clock size={19} weight="bold" aria-hidden="true" />
                 <span>{t.heroCtaCheckIn}</span>
@@ -230,43 +236,96 @@ export function LandingPage() {
                 type="button"
                 data-testid="hero-start-upload"
                 onClick={() => quickLaunch({ uploadMode: true })}
-                className="btn-studio btn-ghost w-full !min-h-[54px] !px-5 sm:w-auto"
+                className="btn-studio btn-ghost w-full !min-h-[54px] !px-5 !text-[15px] sm:w-auto"
               >
                 <ImageIcon size={19} weight="regular" aria-hidden="true" />
                 <span>{t.heroCtaUpload}</span>
               </button>
             </div>
 
-            {/* Compact Studio Spec Strip */}
-            <div className="grid w-full max-w-lg grid-cols-3 gap-2.5 pt-1">
+            {/* 3 Jade Authoritative Trust Badges — clear credibility on first glance */}
+            <div className="flex flex-wrap items-center gap-2">
               {[
-                { val: '25+', vi: 'Khung & Màu', en: 'Frames & Colors' },
-                { val: '20', vi: 'Chất màu WebGL2', en: 'WebGL2 Looks' },
-                { val: '42', vi: 'Phụ kiện 300 DPI', en: '300-DPI Props' },
+                {
+                  icon: ShieldCheck,
+                  vi: '100% ảnh xử lý tại máy',
+                  en: '100% On-Device Privacy',
+                },
+                {
+                  icon: LockSimple,
+                  vi: 'Không cần đăng nhập',
+                  en: 'No Login Required',
+                },
+                {
+                  icon: CheckCircle,
+                  vi: 'Chuẩn in 300 DPI',
+                  en: '300-DPI Print Master',
+                },
+              ].map((badge) => {
+                const BIcon = badge.icon;
+                return (
+                  <span
+                    key={badge.vi}
+                    className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold sm:text-[13px]"
+                    style={{
+                      backgroundColor: 'var(--mint-soft)',
+                      borderColor: 'color-mix(in oklch, var(--mint) 25%, var(--border))',
+                      color: 'var(--mint)',
+                    }}
+                  >
+                    <BIcon size={15} weight="fill" aria-hidden="true" />
+                    <span>{locale === 'vi' ? badge.vi : badge.en}</span>
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* 3 Pastel-Tinted Studio Spec Cards (Rose · Cobalt · Jade) */}
+            <div className="grid w-full max-w-xl grid-cols-3 gap-2.5 pt-1 sm:gap-3">
+              {[
+                {
+                  val: '25+',
+                  vi: 'Khung độc quyền',
+                  en: 'Designer Frames',
+                  bg: 'var(--hivis-soft)',
+                  fg: 'var(--hivis-text)',
+                },
+                {
+                  val: '20',
+                  vi: 'Chất màu studio',
+                  en: 'WebGL2 Looks',
+                  bg: 'var(--primary-soft)',
+                  fg: 'var(--primary-text)',
+                },
+                {
+                  val: '42',
+                  vi: 'Phụ kiện & Sticker',
+                  en: 'Props & Stickers',
+                  bg: 'var(--mint-soft)',
+                  fg: 'var(--mint)',
+                },
               ].map((stat) => (
                 <div
                   key={stat.val}
-                  className="rounded-2xl border px-3.5 py-2.5"
+                  className="rounded-2xl border px-3.5 py-3 transition-transform duration-200 hover:-translate-y-0.5"
                   style={{
-                    backgroundColor: 'var(--surface)',
+                    backgroundColor: stat.bg,
                     borderColor: 'var(--border)',
-                    boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
+                    boxShadow: 'var(--shadow-sm)',
                   }}
                 >
-                  <p className="font-mono-tabular text-lg font-bold leading-none sm:text-xl">
+                  <p
+                    className="font-mono-tabular text-xl font-extrabold leading-none sm:text-2xl"
+                    style={{ color: stat.fg }}
+                  >
                     {stat.val}
                   </p>
-                  <p className="mt-1 text-[11px] font-medium" style={{ color: 'var(--muted)' }}>
+                  <p className="mt-1.5 text-xs font-semibold sm:text-[13px]" style={{ color: 'var(--ink)' }}>
                     {locale === 'vi' ? stat.vi : stat.en}
                   </p>
                 </div>
               ))}
             </div>
-
-            <p className="flex items-center gap-2 text-xs font-medium" style={{ color: 'var(--muted)' }}>
-              <LockSimple size={15} weight="bold" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
-              <span>{t.heroTrustNote}</span>
-            </p>
           </motion.div>
 
           <motion.div
@@ -283,25 +342,127 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* SECTION 2: INFINITE KINETIC FILMSTRIP MARQUEE */}
-      <section
-        aria-label="Studio capabilities ticker"
-        className="w-full overflow-hidden border-y py-3.5"
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
-      >
-        <div className="animate-kroma-marquee flex items-center gap-6">
-          {[...marqueeItems, ...marqueeItems].map((item, idx) => (
-            <div key={idx} className="flex shrink-0 items-center gap-6">
-              <span className="font-mono-tabular text-xs font-bold tracking-[0.14em]">
-                {item}
-              </span>
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: 'var(--hivis)' }}
-                aria-hidden="true"
-              />
-            </div>
-          ))}
+      {/* SECTION 2: ACTIVELY AUTO-SCROLLING TILTED PASTEL RIBBON MARQUEE */}
+      <section aria-label="Studio capabilities ticker" className="marquee-ribbon-wrap">
+        <div className="marquee-ribbon-tilted">
+          <div className="animate-kroma-marquee flex items-center gap-7" data-testid="tilted-marquee-track">
+            {[...marqueeItems, ...marqueeItems].map((item, idx) => (
+              <div key={idx} className="flex shrink-0 items-center gap-7">
+                <span className="font-mono-tabular text-xs font-bold tracking-[0.14em] sm:text-[13px]">
+                  {item}
+                </span>
+                <span
+                  className="text-sm font-bold leading-none"
+                  style={{ color: 'var(--hivis)' }}
+                  aria-hidden="true"
+                >
+                  ✦
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 2B: ZERO-FRICTION "CHỈ 3 BƯỚC CỰC DỄ" FIRST-TIME USER GUIDE */}
+      <section className="mx-auto max-w-7xl px-4 pb-6 pt-12 sm:px-6 sm:pt-16">
+        <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+          <div>
+            <p
+              className="font-mono-tabular text-xs font-bold uppercase tracking-[0.14em]"
+              style={{ color: 'var(--primary-text)' }}
+            >
+              {locale === 'vi' ? 'AI LẦN ĐẦU CŨNG DÙNG ĐƯỢC NGAY' : 'EFFORTLESS IN 3 STEPS'}
+            </p>
+            <h2 className="font-display mt-1.5 text-[clamp(1.75rem,3.4vw,2.5rem)] font-bold leading-[1.16]">
+              {locale === 'vi'
+                ? 'Chỉ 3 bước cực dễ để có dải ảnh xịn'
+                : 'Three simple steps to your studio strip'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'ENTER_BOOTH' })}
+            className="btn-studio btn-ghost !min-h-[42px] !px-4 !text-sm"
+          >
+            <span>{locale === 'vi' ? 'Bắt đầu chụp ngay' : 'Start shooting'}</span>
+            <ArrowRight size={15} weight="bold" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
+          {[
+            {
+              step: '01',
+              icon: Camera,
+              bg: 'var(--hivis-soft)',
+              fg: 'var(--hivis-text)',
+              titleVi: 'Chụp nhiều tấm hoặc tải ảnh sẵn',
+              titleEn: 'Shoot extra frames or upload photos',
+              descVi:
+                'Mở camera chụp ngay với bộ đếm 0s–5s, bật chế độ Chụp 6 chọn 4 để tha hồ tạo dáng rồi lựa tấm ưng ý nhất, hoặc tải ảnh sẵn từ điện thoại.',
+              descEn:
+                'Shoot live with 0s–5s timers, toggle Shoot 6 Pick 4 to choose your best expressions, or upload photos directly from your gallery.',
+            },
+            {
+              step: '02',
+              icon: Palette,
+              bg: 'var(--primary-soft)',
+              fg: 'var(--primary-text)',
+              titleVi: 'Chọn khung, màu đẹp & mộc chấm công',
+              titleEn: 'Pick frame, film look & live check-in',
+              descVi:
+                'Phối 25+ khung 300 DPI, 20 chất màu WebGL2 làm mịn da, gắn 42 sticker & phụ kiện AI khớp mặt, kèm con dấu Chấm Công giờ thực.',
+              descEn:
+                'Mix 25+ 300-DPI frames, 20 WebGL2 looks with live skin smoothing, 42 AI face props & stickers, plus second-accurate Check-In stamps.',
+            },
+            {
+              step: '03',
+              icon: DownloadSimple,
+              bg: 'var(--mint-soft)',
+              fg: 'var(--mint)',
+              titleVi: 'Nhận ảnh 300 DPI & Story 9:16',
+              titleEn: 'Download 300-DPI PNG & 9:16 Story',
+              descVi:
+                'Khe nhả ảnh tức thì: tải ảnh gốc không nén, Poster Story 9:16 tràn khung tạp chí cho IG/TikTok, Boomerang GIF động hoặc bản in 4×6 PDF.',
+              descEn:
+                'Instant photo dispenser: save lossless 300-DPI PNG, full-bleed 9:16 editorial Story posters, Boomerang GIFs, or 4×6 print PDFs.',
+            },
+          ].map((item) => {
+            const StepIcon = item.icon;
+            return (
+              <div
+                key={item.step}
+                className="flex flex-col gap-3.5 rounded-2xl border p-5 transition-all duration-200 hover:-translate-y-1 sm:p-6"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="font-mono-tabular inline-flex items-center rounded-full px-3 py-1 text-xs font-bold"
+                    style={{ backgroundColor: item.bg, color: item.fg }}
+                  >
+                    {locale === 'vi' ? `BƯỚC ${item.step}` : `STEP ${item.step}`}
+                  </span>
+                  <span
+                    className="flex h-10 w-10 items-center justify-center rounded-xl"
+                    style={{ backgroundColor: item.bg, color: item.fg }}
+                  >
+                    <StepIcon size={20} weight="duotone" aria-hidden="true" />
+                  </span>
+                </div>
+                <h3 className="font-display text-lg font-bold leading-snug sm:text-xl">
+                  {locale === 'vi' ? item.titleVi : item.titleEn}
+                </h3>
+                <p className="text-sm leading-relaxed sm:text-[15px]" style={{ color: 'var(--muted)' }}>
+                  {locale === 'vi' ? item.descVi : item.descEn}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -319,6 +480,8 @@ export function LandingPage() {
             {[
               {
                 icon: Printer,
+                tintBg: 'var(--hivis-soft)',
+                tintFg: 'var(--hivis-text)',
                 badgeVi: '8 ĐỊNH DẠNG XUẤT',
                 badgeEn: '8 EXPORT FORMATS',
                 titleVi: 'In 4×6 PDF, Story 9:16, GIF & Live Video',
@@ -330,17 +493,21 @@ export function LandingPage() {
               },
               {
                 icon: Sliders,
-                badgeVi: 'ĐIỀU KHIỂN CHUẨN STUDIO',
-                badgeEn: 'PRO STUDIO CONTROL',
-                titleVi: 'Chụp 6 chọn 4, Crop/Zoom & Chụp lại từng ô',
-                titleEn: 'Shoot 6 Pick 4, Per-Slot Crop & Retake',
+                tintBg: 'var(--primary-soft)',
+                tintFg: 'var(--primary-text)',
+                badgeVi: 'AI FACE AR & STUDIO PRO',
+                badgeEn: 'AI FACE AR & PRO CONTROL',
+                titleVi: 'Gắn phụ kiện đúng mặt AI & Chụp lại từng ô',
+                titleEn: '478-pt AI Face AR & Per-Slot Retake',
                 descVi:
-                  'Lỡ nhắm mắt ô số 2? Bấm chụp lại riêng ô số 2, phóng to căn góc từng ảnh, phối màu khung vô hạn hoặc tải khung PNG Idol riêng.',
+                  'AI tự nhận diện mắt/đầu gắn mũ, kính Y2K, tai mèo theo góc nghiêng. Lỡ nhắm mắt ô số 2? Bấm chụp lại riêng ô đó và căn zoom tùy ý.',
                 descEn:
-                  'Blinked on shot #2? Retake any individual slot, fine-tune zoom/pan per photo, pick unlimited custom colors or custom PNG frames.',
+                  'Real-time AI attaches props accurately to detected faces. Blinked on shot #2? Retake any individual slot and fine-tune zoom/pan.',
               },
               {
                 icon: DeviceMobile,
+                tintBg: 'var(--mint-soft)',
+                tintFg: 'var(--mint)',
                 badgeVi: 'CẦM 1 TAY · MỌI MÀN HÌNH',
                 badgeEn: 'ONE-HANDED AUTO-FIT',
                 titleVi: 'Mở mượt ngay cả dưới hầm xe mất mạng',
@@ -362,17 +529,16 @@ export function LandingPage() {
                   <div className="bezel-core flex h-full flex-col justify-between gap-2.5 p-4 sm:p-5">
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className="font-mono-tabular text-[10px] font-bold tracking-[0.16em]"
-                        style={{ color: 'var(--hivis)' }}
+                        className="font-mono-tabular rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-[0.12em]"
+                        style={{ backgroundColor: card.tintBg, color: card.tintFg }}
                       >
                         {locale === 'vi' ? card.badgeVi : card.badgeEn}
                       </span>
                       <span
-                        className="flex h-8 w-8 items-center justify-center rounded-xl border"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl"
                         style={{
-                          backgroundColor: 'var(--bg)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--hivis)',
+                          backgroundColor: card.tintBg,
+                          color: card.tintFg,
                         }}
                       >
                         <Icon size={17} weight="duotone" aria-hidden="true" />
@@ -392,17 +558,17 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* SECTION 4: DAILY CHECK-IN ("CHẤM CÔNG ĐỜI THƯỜNG") LIVE INTERACTIVE DECK */}
+      {/* SECTION 4: DAILY CHECK-IN ("CHẤM CÔNG ĐỜI THƯỜNG") — PASTEL HARU SKY DECK */}
       <section
         className="border-y py-16 sm:py-24"
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--section-sky)' }}
       >
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
               <p
                 className="font-mono-tabular text-[11px] font-bold uppercase tracking-[0.16em]"
-                style={{ color: 'var(--hivis)' }}
+                style={{ color: 'var(--primary-text)' }}
               >
                 {locale === 'vi' ? 'CHẾ ĐỘ ĐỘC QUYỀN · LIFE TIME-CARD' : 'SIGNATURE LIFE TIME-CARD'}
               </p>
@@ -416,14 +582,14 @@ export function LandingPage() {
 
             {/* Live Ticking Check-In Clock */}
             <div
-              className="flex items-center gap-3 rounded-2xl border px-4 py-2.5"
+              className="flex items-center gap-3 rounded-2xl border px-4 py-2.5 shadow-sm"
               style={{
-                backgroundColor: 'var(--bg)',
+                backgroundColor: 'var(--surface)',
                 borderColor: 'var(--border)',
                 boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
               }}
             >
-              <Clock size={18} weight="bold" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+              <Clock size={18} weight="bold" style={{ color: 'var(--primary)' }} aria-hidden="true" />
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
                   {locale === 'vi' ? 'Giờ chấm công thực' : 'Live Punch Clock'}
@@ -455,9 +621,9 @@ export function LandingPage() {
                       enableCheckIn: true,
                     })
                   }
-                  className="group flex flex-col items-start gap-2.5 rounded-2xl border p-4 text-left transition-colors duration-200 hover:border-[var(--hivis)]"
+                  className="group flex flex-col items-start gap-2.5 rounded-2xl border p-4 text-left shadow-sm transition-colors duration-200 hover:border-[var(--hivis)]"
                   style={{
-                    backgroundColor: 'var(--bg)',
+                    backgroundColor: 'var(--surface)',
                     borderColor: 'var(--border)',
                     boxShadow: 'inset 0 1px 0 var(--inner-highlight)',
                   }}
@@ -489,10 +655,13 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* SECTION 5: RIDER BACK-DECAL QR CAMPAIGN SHOWCASE (WITH REAL LIVE 300-DPI PREVIEW) */}
+      {/* SECTION 5: RIDER BACK-DECAL QR CAMPAIGN SHOWCASE — SUNNY BUTTERCREAM EDITION */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="bezel-shell">
-          <div className="bezel-core grid grid-cols-1 items-center gap-8 p-6 sm:p-10 lg:grid-cols-12">
+          <div
+            className="bezel-core grid grid-cols-1 items-center gap-8 p-6 sm:p-10 lg:grid-cols-12"
+            style={{ backgroundColor: 'var(--section-sun)' }}
+          >
             <div className="flex flex-col items-start gap-4 lg:col-span-7">
               <div
                 className="inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-xs font-bold"
@@ -538,8 +707,12 @@ export function LandingPage() {
               <motion.div
                 whileHover={{ rotate: -1, scale: 1.03 }}
                 transition={{ type: 'spring', stiffness: 260, damping: 22 }}
-                className="photo-sheen w-full max-w-[260px] overflow-hidden rounded-2xl border-2 shadow-[0_28px_60px_-18px_rgba(0,0,0,0.65)]"
-                style={{ borderColor: 'var(--hivis)', backgroundColor: '#09090b' }}
+                className="photo-sheen w-full max-w-[260px] overflow-hidden rounded-2xl border-2"
+                style={{
+                  borderColor: 'var(--hivis)',
+                  backgroundColor: '#09090b',
+                  boxShadow: 'var(--shadow-lg)',
+                }}
               >
                 {miniDecalUrl ? (
                   <img

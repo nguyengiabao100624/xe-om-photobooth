@@ -212,13 +212,15 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     });
 
     await page.goto('/');
-    // Toggle Theme & Locale smoothly
-    await page.getByTestId('toggle-theme-btn').click();
+    // Default theme is now White Lightbox; toggling switches to Darkroom and back
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
+    await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'darkroom');
     await page.getByTestId('toggle-locale-btn').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await page.getByTestId('toggle-locale-btn').click();
     await page.getByTestId('toggle-theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'lightbox');
 
     // Enter Booth -> must recover cleanly into camera-error-panel
     await page.getByTestId('hero-start-booth').click();

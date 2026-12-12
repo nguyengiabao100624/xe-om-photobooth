@@ -25,6 +25,7 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
   const [customAmountStr, setCustomAmountStr] = useState('');
   const [transferNote, setTransferNote] = useState(profile.defaultTransferNote);
   const [copied, setCopied] = useState(false);
+  const [officialImgFailed, setOfficialImgFailed] = useState(false);
 
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -47,10 +48,12 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
     [profile, effectiveAmount, transferNote],
   );
 
-  // Render crisp offline ISO-18004 dynamic VietQR canvas when a specific tip amount is chosen
+  const showOfflineCanvas = effectiveAmount > 0 || officialImgFailed;
+
+  // Render crisp offline ISO-18004 VietQR canvas when a specific tip amount is chosen OR as seamless offline fallback
   useEffect(() => {
     const canvas = qrCanvasRef.current;
-    if (!canvas || effectiveAmount <= 0) return;
+    if (!canvas || !showOfflineCanvas) return;
     void QRCode.toCanvas(canvas, vietQr.payload, {
       errorCorrectionLevel: 'M',
       width: 212,
@@ -62,7 +65,7 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
     }).catch(() => {
       /* Ignore transient canvas sizing */
     });
-  }, [vietQr.payload, effectiveAmount]);
+  }, [vietQr.payload, showOfflineCanvas]);
 
   const handleCopyAccount = async () => {
     try {
@@ -114,8 +117,8 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
                   {t.donate.heading}
                 </h3>
                 <span
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-                  style={{ backgroundColor: 'var(--hivis-soft)', color: 'var(--hivis)' }}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                  style={{ backgroundColor: 'var(--mint-soft)', color: 'var(--mint)' }}
                 >
                   <ShieldCheck size={12} weight="fill" aria-hidden="true" />
                   <span>{locale === 'vi' ? 'QR chính chủ cố định' : 'Verified Official QR'}</span>
@@ -135,16 +138,22 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
           {/* Official Cropped MB Bank QR Card (static default) or matching dynamic MB card */}
           <div className="flex flex-col items-center gap-2.5 sm:col-span-5">
             <div className="relative overflow-hidden rounded-2xl bg-white p-2 shadow-[0_14px_34px_rgba(0,0,0,0.28)] ring-1 ring-black/10">
-              {effectiveAmount === 0 ? (
+              {!showOfflineCanvas ? (
                 <img
                   src={profile.officialQrImageUrl}
                   alt={`VietQR MB Bank ${profile.accountHolder} ${profile.accountNumber}`}
                   data-testid="official-vietqr-img"
                   data-qr-payload={vietQr.payload}
+                  width={212}
+                  height={268}
+                  onError={() => setOfficialImgFailed(true)}
                   className="block h-auto w-[212px] rounded-xl object-contain"
                 />
               ) : (
-                <div className="flex w-[212px] flex-col items-center rounded-xl bg-white px-2.5 py-2 text-[#1e293b]">
+                <div
+                  className="flex w-[212px] flex-col items-center rounded-xl bg-white px-2.5 py-2 text-[#1e293b]"
+                  data-testid={effectiveAmount === 0 ? 'official-vietqr-img' : undefined}
+                >
                   <div className="mb-1.5 flex w-full items-center justify-between border-b border-slate-100 pb-1.5">
                     <div className="text-left">
                       <p className="text-[11px] font-bold tracking-tight text-[#1e3a8a]">
@@ -154,9 +163,11 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
                         {profile.accountNumber}
                       </p>
                     </div>
-                    <span className="font-mono-tabular rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                      {formatVnd(effectiveAmount)}
-                    </span>
+                    {effectiveAmount > 0 && (
+                      <span className="font-mono-tabular rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                        {formatVnd(effectiveAmount)}
+                      </span>
+                    )}
                   </div>
                   <canvas
                     ref={qrCanvasRef}
