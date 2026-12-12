@@ -234,13 +234,30 @@ export function ExportDoneModal() {
               </div>
             )}
 
-            {/* Primary Save & Share Actions — NEVER blocked! */}
+            {/* Locked Official Creator VietQR Tip Jar (placed above Save/Share so users naturally see it!) */}
+            {!donateCollapsed ? (
+              <DonateQrCard onDismiss={() => setDonateCollapsed(true)} />
+            ) : (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setDonateCollapsed(false)}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: 'var(--muted)' }}
+                >
+                  <Heart size={14} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                  <span>{t.donate.reopenCard}</span>
+                </button>
+              </div>
+            )}
+
+            {/* Primary Save & Share Actions — placed cleanly below Donate QR so users see & scroll naturally */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 data-testid="export-download-btn"
                 onClick={handleDownload}
-                className="btn-studio btn-hivis w-full !min-h-[48px]"
+                className="btn-studio btn-hivis w-full !min-h-[50px] shadow-sm"
               >
                 <DownloadSimple size={19} weight="bold" aria-hidden="true" />
                 <span>{t.exportDone.downloadNow}</span>
@@ -249,7 +266,7 @@ export function ExportDoneModal() {
               <button
                 type="button"
                 onClick={() => void handleShare()}
-                className="btn-studio btn-primary w-full !min-h-[48px]"
+                className="btn-studio btn-primary w-full !min-h-[50px]"
               >
                 <ShareNetwork size={18} weight="bold" aria-hidden="true" />
                 <span>{t.exportDone.shareNow}</span>
@@ -274,23 +291,6 @@ export function ExportDoneModal() {
                 <span>{t.exportDone.shootAgain}</span>
               </button>
             </div>
-
-            {/* Locked Official Creator VietQR Tip Jar (MB Bank · NGUYEN GIA BAO · 0986002210) */}
-            {!donateCollapsed ? (
-              <DonateQrCard onDismiss={() => setDonateCollapsed(true)} />
-            ) : (
-              <div className="flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setDonateCollapsed(false)}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-semibold"
-                  style={{ color: 'var(--muted)' }}
-                >
-                  <Heart size={14} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                  <span>{t.donate.reopenCard}</span>
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </motion.div>

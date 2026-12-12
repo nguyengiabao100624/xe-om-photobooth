@@ -1,12 +1,12 @@
 export interface DonateBankProfile {
-  /** 6-digit Napas BIN code (970422 = MB Bank) */
+  /** 6-digit Napas BIN code (970406 = Vikki Digital Bank) */
   readonly bankBin: string;
   readonly bankShortName: string;
   readonly bankFullName: string;
   readonly accountNumber: string;
   readonly accountHolder: string;
   readonly defaultTransferNote: string;
-  /** Official cropped static MB Bank VietQR image bundled locally in public/ */
+  /** Official cropped static Vikki Digital Bank VietQR image bundled locally in public/ */
   readonly officialQrImageUrl: string;
 }
 
@@ -17,6 +17,7 @@ export interface VietBankOption {
 }
 
 export const POPULAR_VIET_BANKS: readonly VietBankOption[] = [
+  { bin: '970406', shortName: 'Vikki Digital Bank', fullName: 'Ngân hàng Số Vikki (Vikki Digital Bank)' },
   { bin: '970422', shortName: 'MB Bank', fullName: 'Ngân hàng TMCP Quân Đội (MB)' },
   { bin: '970436', shortName: 'Vietcombank', fullName: 'Ngân hàng TMCP Ngoại Thương (VCB)' },
   { bin: '970407', shortName: 'Techcombank', fullName: 'Ngân hàng TMCP Kỹ Thương (TCB)' },
@@ -77,13 +78,13 @@ export const TIP_PRESET_TIERS: readonly TipPresetTier[] = [
  * Permanently locked official creator VietQR profile (immutable at runtime — visitors cannot alter it).
  */
 export const LOCKED_DONATE_PROFILE: DonateBankProfile = Object.freeze({
-  bankBin: '970422',
-  bankShortName: 'MB Bank',
-  bankFullName: 'Ngân hàng TMCP Quân Đội (MB)',
-  accountNumber: '0986002210',
-  accountHolder: 'NGUYEN GIA BAO',
+  bankBin: '970406',
+  bankShortName: 'Vikki Digital Bank',
+  bankFullName: 'Ngân hàng Số Vikki (Vikki Digital Bank)',
+  accountNumber: '200720040',
+  accountHolder: 'DUONG DANG KHOA',
   defaultTransferNote: 'UNG HO XE OM PTB',
-  officialQrImageUrl: './vietqr-mb-nguyengiabao.png',
+  officialQrImageUrl: './vietqr-vikki-duongdangkhoa.png',
 });
 
 export function getDefaultDonateProfile(): DonateBankProfile {

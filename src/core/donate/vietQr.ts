@@ -55,7 +55,7 @@ export function sanitizeNapasTransferNote(raw: string): string {
 
 export function sanitizeBankBin(raw: string): string {
   const digits = String(raw ?? '').replace(/\D/g, '').slice(0, 6);
-  return digits.length === 6 ? digits : '970422';
+  return digits.length === 6 ? digits : '970406';
 }
 
 export function sanitizeAccountNumber(raw: string): string {

@@ -460,10 +460,11 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     await expect(page.getByTestId('export-done-modal')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('donate-qr-card')).toBeVisible();
 
-    // Verify Locked Official MB Bank QR (0986002210 / NGUYEN GIA BAO) — ZERO public host-edit button!
+    // Verify Locked Official Vikki Digital Bank QR (200720040 / DUONG DANG KHOA / BIN 970406) — ZERO public host-edit button!
     await expect(page.getByTestId('donate-host-config-btn')).toHaveCount(0);
     await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
-    await expect(page.getByTestId('locked-bank-details')).toContainText('0986002210');
+    await expect(page.getByTestId('locked-bank-details')).toContainText('200720040');
+    await expect(page.getByTestId('locked-bank-details')).toContainText('DUONG DANG KHOA');
 
     // First capture the exact top-of-modal Photobooth Print-Out Dispenser view (after spring drop settles)!
     await page.waitForTimeout(550);

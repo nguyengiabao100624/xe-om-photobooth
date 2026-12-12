@@ -267,9 +267,9 @@ export const COPY: Record<Locale, CopyDictionary> = {
     donate: {
       heading: 'Mời tác giả một ly cà phê nhỏ nhé?',
       sincereBody:
-        'XE ÔM PTB hoàn toàn miễn phí, không quảng cáo, không gắn watermark ép buộc và 100% ảnh ở lại trên điện thoại bạn. Nếu bộ ảnh vừa chụp làm bạn thấy vui hơn một chút sau giờ làm hay giữa lúc kẹt xe, bạn có thể mời mình ly trà đá hoặc cà phê để mình có thêm động lực duy trì và vẽ thêm nhiều khung hình xịn hơn nữa nha.',
+        'Web miễn phí 100%, không quảng cáo, ảnh ở riêng trên máy bạn. Nếu bộ ảnh vừa rồi làm bạn vui hơn một chút, mời mình ly trà đá hay cà phê tiếp lửa nhé — chỉ 10k cũng ấm lòng lắm rồi!',
       sincereFootnote:
-        'Chỉ cần bạn thích và chia sẻ cho bạn bè đã là món quà rất lớn rồi — cảm ơn bạn thật nhiều!',
+        'Thích và chia sẻ cho bạn bè cũng là món quà lớn rồi — cảm ơn bạn thật nhiều!',
       customAmountPlaceholder: 'Tự nhập (VNĐ)',
       freeAmountOption: 'Tùy tâm trên app',
       notePlaceholder: 'Lời nhắn động viên (tùy chọn)',
@@ -427,9 +427,9 @@ export const COPY: Record<Locale, CopyDictionary> = {
     donate: {
       heading: 'Buy the creator a small coffee?',
       sincereBody:
-        'XE ÔM PTB is 100% free, ad-free, watermark-free, and keeps every photo privately on your device. If your photos brought a smile to your commute or workday, a small tip helps keep the studio alive and fund new frames.',
+        '100% free, zero ads, and your photos stay private on your phone. If your strip made you smile today, buy me a small iced coffee to keep new frames coming!',
       sincereFootnote:
-        'Simply enjoying it and sharing with friends already means the world — thank you!',
+        'Sharing with friends already means the world — thank you!',
       customAmountPlaceholder: 'Custom (VND)',
       freeAmountOption: 'Any amount in app',
       notePlaceholder: 'Encouraging note (optional)',

@@ -753,8 +753,8 @@ export function LandingPage() {
             <Heart size={15} weight="fill" style={{ color: 'var(--accent)' }} aria-hidden="true" />
             <span>
               {locale === 'vi'
-                ? 'Ủng hộ tác giả ly cà phê (VietQR MB Bank)'
-                : 'Buy creator a coffee (MB Bank VietQR)'}
+                ? 'Ủng hộ tác giả ly cà phê (VietQR Vikki Bank)'
+                : 'Buy creator a coffee (Vikki Bank VietQR)'}
             </span>
           </button>
         </div>

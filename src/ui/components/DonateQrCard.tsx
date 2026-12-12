@@ -20,7 +20,7 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
   const t = COPY[locale];
   const profile = LOCKED_DONATE_PROFILE;
 
-  // Default to 0 = Official cropped static MB Bank QR Card (NGUYEN GIA BAO · 0986002210)
+  // Default to 0 = Official cropped static Vikki Digital Bank QR Card (DUONG DANG KHOA · 200720040)
   const [selectedAmount, setSelectedAmount] = useState<number>(0);
   const [customAmountStr, setCustomAmountStr] = useState('');
   const [transferNote, setTransferNote] = useState(profile.defaultTransferNote);
@@ -59,7 +59,7 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
       width: 212,
       margin: 2,
       color: {
-        dark: '#6e5000',
+        dark: '#111827',
         light: '#ffffff',
       },
     }).catch(() => {
@@ -98,20 +98,20 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
       className="bezel-shell"
     >
       <div className="bezel-core p-4 sm:p-5">
-        {/* Sincere verified header — ZERO public edit controls */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+        {/* Sincere verified header — full-width balanced layout (ZERO wasted left gutter!) */}
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-3">
             <span
-              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border"
               style={{
-                backgroundColor: 'var(--surface-2)',
+                backgroundColor: 'var(--hivis-soft)',
                 borderColor: 'var(--border)',
                 color: 'var(--accent)',
               }}
             >
               <Coffee size={20} weight="duotone" aria-hidden="true" />
             </span>
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-display text-base font-bold leading-snug sm:text-lg">
                   {t.donate.heading}
@@ -124,28 +124,28 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
                   <span>{locale === 'vi' ? 'QR chính chủ cố định' : 'Verified Official QR'}</span>
                 </span>
               </div>
-              {!compact && (
-                <p className="mt-1.5 text-xs leading-relaxed sm:text-sm" style={{ color: 'var(--muted)' }}>
-                  {t.donate.sincereBody}
-                </p>
-              )}
             </div>
           </div>
+          {!compact && (
+            <p className="w-full text-[13px] leading-relaxed sm:text-sm" style={{ color: 'var(--muted)' }}>
+              {t.donate.sincereBody}
+            </p>
+          )}
         </div>
 
-        {/* Centerpiece Locked MB Bank VietQR Card + Tip Tiers */}
+        {/* Centerpiece Locked Vikki Digital Bank VietQR Card + Tip Tiers */}
         <div className="mt-4 grid grid-cols-1 items-center gap-5 sm:grid-cols-12">
-          {/* Official Cropped MB Bank QR Card (static default) or matching dynamic MB card */}
+          {/* Official Cropped Vikki Digital Bank QR Card (static default) or matching dynamic card */}
           <div className="flex flex-col items-center gap-2.5 sm:col-span-5">
-            <div className="relative overflow-hidden rounded-2xl bg-white p-2 shadow-[0_14px_34px_rgba(0,0,0,0.28)] ring-1 ring-black/10">
+            <div className="relative overflow-hidden rounded-2xl bg-white p-2 shadow-[0_12px_28px_rgba(15,23,42,0.12)] ring-1 ring-black/10">
               {!showOfflineCanvas ? (
                 <img
                   src={profile.officialQrImageUrl}
-                  alt={`VietQR MB Bank ${profile.accountHolder} ${profile.accountNumber}`}
+                  alt={`VietQR ${profile.bankShortName} ${profile.accountHolder} ${profile.accountNumber}`}
                   data-testid="official-vietqr-img"
                   data-qr-payload={vietQr.payload}
                   width={212}
-                  height={268}
+                  height={224}
                   onError={() => setOfficialImgFailed(true)}
                   className="block h-auto w-[212px] rounded-xl object-contain"
                 />
@@ -177,7 +177,7 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
                   />
                   <div className="mt-1 flex w-full items-center justify-between px-1 text-[10px] font-extrabold">
                     <span className="text-red-600">VIETQR</span>
-                    <span className="text-[#1e3a8a]">napas 247 · MB</span>
+                    <span className="text-[#1e3a8a]">napas 247 · Vikki</span>
                   </div>
                 </div>
               )}

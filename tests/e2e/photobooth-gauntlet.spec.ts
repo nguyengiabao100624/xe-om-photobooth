@@ -109,21 +109,21 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     expect(fileBuf[3]).toBe(0x47);
     expect(fileBuf.byteLength).toBeGreaterThan(10_000);
 
-    // Verify Locked Official Creator MB Bank VietQR Card appears immediately after export (ZERO host edit button!)
+    // Verify Locked Official Creator Vikki Digital Bank VietQR Card appears immediately after export (ZERO host edit button!)
     await expect(page.getByTestId('donate-qr-card')).toBeVisible();
     await expect(page.getByTestId('donate-host-config-btn')).toHaveCount(0);
     await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
-    await expect(page.getByTestId('locked-bank-details')).toContainText('0986002210');
-    await expect(page.getByTestId('locked-bank-details')).toContainText('NGUYEN GIA BAO');
+    await expect(page.getByTestId('locked-bank-details')).toContainText('200720040');
+    await expect(page.getByTestId('locked-bank-details')).toContainText('DUONG DANG KHOA');
 
-    // Test dynamic VietQR amount updates locked strictly to MB Bank 0986002210 (50,000 -> custom 75,000 -> back to Official QR)
+    // Test dynamic VietQR amount updates locked strictly to Vikki Digital Bank 200720040 (50,000 -> custom 75,000 -> back to Official QR)
     await page.getByTestId('tip-tier-50000').click();
     await expect(page.getByTestId('vietqr-canvas')).toBeVisible();
     expect(await isCanvasUniformOrBlank(page, '[data-testid="vietqr-canvas"]')).toBe(false);
-    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /0986002210.*540550000/);
+    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /970406.*200720040.*540550000/);
 
     await page.getByTestId('tip-custom-amount-input').fill('75000');
-    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /0986002210.*540575000/);
+    await expect(page.getByTestId('vietqr-canvas')).toHaveAttribute('data-qr-payload', /970406.*200720040.*540575000/);
 
     await page.getByTestId('tip-tier-0').click();
     await expect(page.getByTestId('official-vietqr-img')).toBeVisible();
