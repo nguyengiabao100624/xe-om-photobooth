@@ -549,6 +549,14 @@ function drawBrushStroke(
   ctx.restore();
 }
 
+export interface SlotAnimationOverride {
+  dataUrl?: string;
+  zoomBoost?: number;
+  panShiftX?: number;
+  panShiftY?: number;
+  revealAlpha?: number;
+}
+
 export interface ComposeStripOptions {
   studio: StudioDocument;
   capturedPool: readonly CapturedPhoto[];
@@ -559,15 +567,92 @@ export interface ComposeStripOptions {
   targetCanvas?: HTMLCanvasElement;
   /** Preview-only visual dashed selection guide around active sticker/text (NEVER passed on export!) */
   selectedOverlayId?: string | null;
+  /** Optional per-slot frame/motion overrides for animated Life4Cut Live Video & Boomerang GIF */
+  slotOverrides?: readonly (SlotAnimationOverride | undefined)[];
+}
+
+/**
+ * Renders ONLY the top decorative layer (custom PNG overlay, Check-In stamp, stickers, text, brush)
+ * onto a transparent canvas so Live Moment Video can animate slots underneath without covering decor!
+ */
+export async function composeTopDecorLayerCanvas(options: {
+  studio: StudioDocument;
+  locale: Locale;
+  width: number;
+  height: number;
+  latestTs: number;
+}): Promise<HTMLCanvasElement> {
+  const { studio, locale, width, height, latestTs } = options;
+  const baseGeom = solveLayoutGeometry(studio.layoutId, 1, {
+    borderScale: studio.frame.borderScale,
+    slotCornerStyle: studio.frame.slotCornerStyle,
+  });
+  const actualScale = width / Math.max(1, baseGeom.width);
+  const geom = solveLayoutGeometry(studio.layoutId, actualScale, {
+    borderScale: studio.frame.borderScale,
+    slotCornerStyle: studio.frame.slotCornerStyle,
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  if (studio.frame.customOverlayDataUrl) {
+    try {
+      const overlayImg = await loadImageCached(studio.frame.customOverlayDataUrl);
+      ctx.drawImage(overlayImg, 0, 0, width, height);
+    } catch {
+      /* Ignore broken custom overlay */
+    }
+  }
+
+  // Re-draw Check-In stamp above bottom slot border when ink-stamp overlaps bottom frame
+  if (studio.checkIn.enabled && studio.checkIn.stampStyle === 'ink-stamp') {
+    drawCheckInStamp(ctx, width, geom.footerRect, studio.checkIn, locale, latestTs, actualScale);
+  }
+
+  const sortedOverlays = [...studio.overlays].sort((a, b) => a.zIndex - b.zIndex);
+  for (const item of sortedOverlays) {
+    if (item.kind === 'brush') {
+      drawBrushStroke(ctx, item, width, height);
+    } else if (item.kind === 'sticker') {
+      const def = STICKER_BY_ID[item.stickerId];
+      if (!def) continue;
+      const stickerSize = Math.max(40, Math.round(width * 0.17));
+      ctx.save();
+      ctx.globalAlpha = item.opacity;
+      ctx.translate(item.xPct * width, item.yPct * height);
+      ctx.rotate((item.rotationDeg * Math.PI) / 180);
+      ctx.scale(item.scale, item.scale);
+      def.render(ctx, stickerSize);
+      ctx.restore();
+    } else if (item.kind === 'text') {
+      drawTextOverlay(ctx, item, width, height);
+    }
+  }
+  return canvas;
 }
 
 export async function composeStripCanvas(
   options: ComposeStripOptions,
 ): Promise<HTMLCanvasElement> {
-  const { studio, capturedPool, locale, scale = 1, targetCanvas, selectedOverlayId = null } =
-    options;
-  const geom = solveLayoutGeometry(studio.layoutId, scale);
-  const actualScale = geom.width / solveLayoutGeometry(studio.layoutId, 1).width;
+  const {
+    studio,
+    capturedPool,
+    locale,
+    scale = 1,
+    targetCanvas,
+    selectedOverlayId = null,
+    slotOverrides,
+  } = options;
+  const geomOpts = {
+    borderScale: studio.frame.borderScale,
+    slotCornerStyle: studio.frame.slotCornerStyle,
+  };
+  const geom = solveLayoutGeometry(studio.layoutId, scale, geomOpts);
+  const actualScale = geom.width / solveLayoutGeometry(studio.layoutId, 1, geomOpts).width;
 
   const canvas = targetCanvas ?? document.createElement('canvas');
   canvas.width = geom.width;
@@ -626,10 +711,21 @@ export async function composeStripCanvas(
     }
 
     try {
-      const img = await loadImageCached(photo.dataUrl);
+      const ov = slotOverrides?.[i];
+      const img = await loadImageCached(ov?.dataUrl || photo.dataUrl);
       const srcW = img.naturalWidth || photo.width || 1;
       const srcH = img.naturalHeight || photo.height || 1;
-      const crop = computeCoverCrop(srcW, srcH, slot.width, slot.height, photo.crop);
+      const effectiveCrop = ov
+        ? {
+            zoom: Math.min(3.0, Math.max(1.0, photo.crop.zoom * (ov.zoomBoost ?? 1))),
+            offsetX: Math.min(0.5, Math.max(-0.5, photo.crop.offsetX + (ov.panShiftX ?? 0))),
+            offsetY: Math.min(0.5, Math.max(-0.5, photo.crop.offsetY + (ov.panShiftY ?? 0))),
+          }
+        : photo.crop;
+      const crop = computeCoverCrop(srcW, srcH, slot.width, slot.height, effectiveCrop);
+      if (ov?.revealAlpha !== undefined && ov.revealAlpha < 1) {
+        ctx.globalAlpha = Math.max(0.08, Math.min(1, ov.revealAlpha));
+      }
 
       // Should this slot be horizontally mirrored?
       // photo.mirrored indicates whether the captured raw frame was already mirrored at capture time.

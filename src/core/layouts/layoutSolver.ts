@@ -1,4 +1,26 @@
-import type { CropTransform, LayoutGeometry, LayoutId, LayoutSlotRect } from '@/core/types';
+import type {
+  CropTransform,
+  FrameBorderScale,
+  LayoutGeometry,
+  LayoutId,
+  LayoutSlotRect,
+  SlotCornerStyle,
+  ViewfinderAspect,
+} from '@/core/types';
+
+export function getViewfinderAspectRatio(aspect: ViewfinderAspect = '4:3'): number {
+  switch (aspect) {
+    case '3:4':
+      return 3 / 4;
+    case '1:1':
+      return 1;
+    case '16:9':
+      return 16 / 9;
+    case '4:3':
+    default:
+      return 4 / 3;
+  }
+}
 
 export interface LayoutMeta {
   id: LayoutId;
@@ -167,7 +189,11 @@ export const ALL_LAYOUT_IDS: LayoutId[] = [
 /** Maximum safe pixel area to stay safely under Safari iOS 16.7MP limit */
 export const MAX_SAFE_CANVAS_PIXELS = 12_000_000;
 
-export function solveLayoutGeometry(layoutId: LayoutId, scale = 1): LayoutGeometry {
+export function solveLayoutGeometry(
+  layoutId: LayoutId,
+  scale = 1,
+  options?: { borderScale?: FrameBorderScale; slotCornerStyle?: SlotCornerStyle },
+): LayoutGeometry {
   const meta = LAYOUT_CATALOG[layoutId];
   const rawScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
 
@@ -176,14 +202,20 @@ export function solveLayoutGeometry(layoutId: LayoutId, scale = 1): LayoutGeomet
   const maxAllowedScale = Math.sqrt(MAX_SAFE_CANVAS_PIXELS / baseArea);
   const safeScale = Math.min(rawScale, maxAllowedScale);
 
+  const borderFactor =
+    options?.borderScale === 'thin'
+      ? 0.62
+      : options?.borderScale === 'thick'
+        ? 1.44
+        : 1.0;
+
   const width = Math.max(16, Math.round(meta.baseWidth * safeScale));
   const height = Math.max(16, Math.round(meta.baseHeight * safeScale));
-  const outerPaddingX = Math.round(meta.outerPaddingX * safeScale);
-  const outerPaddingTop = Math.round(meta.outerPaddingTop * safeScale);
+  const outerPaddingX = Math.max(4, Math.round(meta.outerPaddingX * borderFactor * safeScale));
+  const outerPaddingTop = Math.max(4, Math.round(meta.outerPaddingTop * borderFactor * safeScale));
   const footerHeight = Math.round(meta.footerHeight * safeScale);
-  const gapX = Math.round(meta.gapX * safeScale);
-  const gapY = Math.round(meta.gapY * safeScale);
-  const slotRadius = Math.round(meta.slotRadius * safeScale);
+  const gapX = Math.round(meta.gapX * borderFactor * safeScale);
+  const gapY = Math.round(meta.gapY * borderFactor * safeScale);
 
   const usableWidth = Math.max(1, width - outerPaddingX * 2 - gapX * (meta.cols - 1));
   const usableHeight = Math.max(
@@ -193,6 +225,17 @@ export function solveLayoutGeometry(layoutId: LayoutId, scale = 1): LayoutGeomet
 
   const slotW = Math.floor(usableWidth / meta.cols);
   const slotH = Math.floor(usableHeight / meta.rows);
+
+  const baseRadius =
+    options?.slotCornerStyle === 'sharp'
+      ? 0
+      : options?.slotCornerStyle === 'rounded'
+        ? 22
+        : options?.slotCornerStyle === 'pill'
+          ? 38
+          : meta.slotRadius;
+  const maxSafeRadius = Math.floor(Math.min(slotW, slotH) * 0.3);
+  const slotRadius = Math.min(maxSafeRadius, Math.round(baseRadius * safeScale));
 
   const slots: LayoutSlotRect[] = [];
   for (let r = 0; r < meta.rows; r++) {
@@ -307,11 +350,16 @@ export function normalizeDegrees(deg: number): number {
   return d;
 }
 
-export function getTargetShotCount(layoutId: LayoutId, captureMode: 'exact' | 'pick-best'): number {
+export function getTargetShotCount(
+  layoutId: LayoutId,
+  captureMode: 'exact' | 'pick-best',
+  pickBestExtraShots: 2 | 4 = 2,
+): number {
   const slotCount = LAYOUT_CATALOG[layoutId].slotCount;
   if (captureMode === 'pick-best') {
+    const extra = pickBestExtraShots === 4 ? 4 : slotCount <= 2 ? 2 : slotCount === 9 ? 3 : 2;
     // Shoot extra frames so user can pick the best ones (capped at 12 for UX & memory)
-    return Math.min(12, slotCount + (slotCount <= 2 ? 2 : slotCount === 9 ? 3 : 2));
+    return Math.min(12, slotCount + extra);
   }
   return slotCount;
 }

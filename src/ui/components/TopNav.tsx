@@ -11,6 +11,7 @@ import {
   Sun,
 } from '@phosphor-icons/react';
 import { COPY } from '@/i18n/strings';
+import { shutterAudio } from '@/engine/audio/shutterSynth';
 import { useBoothStore } from '@/store/useBoothStore';
 
 export function TopNav() {
@@ -44,9 +45,14 @@ export function TopNav() {
   };
 
   const toggleSound = () => {
+    const next = !booth.config.soundEnabled;
+    shutterAudio.setEnabled(next);
+    if (next) {
+      shutterAudio.play('toggle-on');
+    }
     dispatch({
       type: 'UPDATE_CONFIG',
-      patch: { soundEnabled: !booth.config.soundEnabled },
+      patch: { soundEnabled: next },
     });
   };
 
@@ -188,16 +194,37 @@ export function TopNav() {
             type="button"
             onClick={toggleSound}
             data-testid="toggle-sound-btn"
-            className="hidden h-9 w-9 items-center justify-center rounded-full border transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[400px]:flex"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
-            aria-label={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
+            className="hidden h-9 items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--surface-2)] min-[400px]:flex"
+            style={{
+              borderColor: booth.config.soundEnabled ? 'var(--primary)' : 'var(--border)',
+              backgroundColor: booth.config.soundEnabled ? 'var(--primary-soft)' : 'var(--bg)',
+              color: booth.config.soundEnabled ? 'var(--primary-text)' : 'var(--muted)',
+            }}
+            aria-label={
+              booth.config.soundEnabled
+                ? booth.config.locale === 'vi'
+                  ? 'Âm bật'
+                  : 'Sound On'
+                : booth.config.locale === 'vi'
+                  ? 'Tắt tiếng'
+                  : 'Muted'
+            }
             title={booth.config.soundEnabled ? t.booth.soundOn : t.booth.soundOff}
           >
             {booth.config.soundEnabled ? (
-              <SpeakerHigh size={16} weight="regular" aria-hidden="true" />
+              <SpeakerHigh size={15} weight="fill" aria-hidden="true" />
             ) : (
-              <SpeakerSlash size={16} weight="regular" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+              <SpeakerSlash size={15} weight="regular" aria-hidden="true" />
             )}
+            <span className="hidden lg:inline">
+              {booth.config.soundEnabled
+                ? booth.config.locale === 'vi'
+                  ? 'Âm bật'
+                  : 'Sound On'
+                : booth.config.locale === 'vi'
+                  ? 'Tắt tiếng'
+                  : 'Muted'}
+            </span>
           </button>
 
           <button

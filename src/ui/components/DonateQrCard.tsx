@@ -90,9 +90,9 @@ export function DonateQrCard({ compact = false, onDismiss }: DonateQrCardProps) 
 
   return (
     <motion.section
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 1, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
       data-testid="donate-qr-card"
       aria-label={t.donate.heading}
       className="bezel-shell"

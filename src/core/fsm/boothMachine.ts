@@ -63,6 +63,9 @@ export const DEFAULT_FRAME: FrameConfig = {
 export const DEFAULT_CONFIG: BoothConfig = {
   layoutId: 'strip-1x4',
   captureMode: 'exact',
+  pickBestExtraShots: 2,
+  cameraZoom: 1.0,
+  viewfinderAspect: '4:3',
   countdownSeconds: 3,
   mirrorPreview: true,
   mirrorExportMode: 'mirror-as-preview',
@@ -238,11 +241,16 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
         event.patch.ringLightIntensity !== undefined
           ? clamp(event.patch.ringLightIntensity, 0.2, 1.0)
           : state.config.ringLightIntensity;
+      const nextCameraZoom =
+        event.patch.cameraZoom !== undefined
+          ? clamp(event.patch.cameraZoom, 1.0, 2.5)
+          : (state.config.cameraZoom ?? 1.0);
 
       const nextConfig: BoothConfig = {
         ...state.config,
         ...event.patch,
         ringLightIntensity: nextRingIntensity,
+        cameraZoom: nextCameraZoom,
       };
 
       const layoutLocked =
@@ -512,7 +520,11 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
       if (state.fsm.sourceMode === 'upload') {
         return { state, effects };
       }
-      const targetShots = getTargetShotCount(state.config.layoutId, state.config.captureMode);
+      const targetShots = getTargetShotCount(
+        state.config.layoutId,
+        state.config.captureMode,
+        state.config.pickBestExtraShots ?? 2,
+      );
       const totalSeconds = state.config.countdownSeconds;
 
       const freshStudio = sanitizeStudio(

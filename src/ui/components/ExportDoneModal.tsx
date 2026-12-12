@@ -177,13 +177,15 @@ export function ExportDoneModal() {
                 >
                   {isVideo ? (
                     <video
+                      key={lastExport.previewUrl}
                       src={lastExport.previewUrl}
+                      data-testid="export-video-preview"
                       controls
                       autoPlay
                       loop
                       muted
                       playsInline
-                      className="max-h-[260px] max-w-full rounded-xl sm:max-h-[320px]"
+                      className="max-h-[320px] max-w-full rounded-xl bg-black sm:max-h-[380px]"
                     />
                   ) : isPdf ? (
                     <div className="flex flex-col items-center gap-2 rounded-xl border bg-[var(--surface)] px-8 py-6 text-center" style={{ borderColor: 'var(--border)' }}>
@@ -206,6 +208,19 @@ export function ExportDoneModal() {
                 </motion.div>
               </div>
             </div>
+
+            {lastExport.fallbackNote && (
+              <div
+                className="rounded-xl border px-3.5 py-2 text-xs font-medium leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--primary-soft)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--primary-text)',
+                }}
+              >
+                {lastExport.fallbackNote}
+              </div>
+            )}
 
             {lastExport.isInAppBrowserFallback && !isPdf && !isVideo && (
               <div

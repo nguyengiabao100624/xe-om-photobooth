@@ -26,6 +26,7 @@ out vec4 fragColor;
 uniform sampler2D u_source;
 uniform vec2 u_texelSize;
 uniform float u_mirror;
+uniform vec2 u_cropScale;
 uniform float u_saturation;
 uniform float u_contrast;
 uniform float u_brightness;
@@ -45,10 +46,11 @@ float hash12(vec2 p) {
 }
 
 void main() {
-  vec2 uv = v_uv;
+  vec2 uv = (v_uv - 0.5) * u_cropScale + 0.5;
   if (u_mirror > 0.5) {
     uv.x = 1.0 - uv.x;
   }
+  uv = clamp(uv, 0.0, 1.0);
 
   vec4 center = texture(u_source, uv);
   vec3 col = center.rgb;
@@ -249,6 +251,7 @@ export class LiveFilterRenderer {
       'u_source',
       'u_texelSize',
       'u_mirror',
+      'u_cropScale',
       'u_saturation',
       'u_contrast',
       'u_brightness',
@@ -273,6 +276,8 @@ export class LiveFilterRenderer {
     filter: FilterAdjustments,
     mirror: boolean,
     timeMs: number,
+    zoom = 1.0,
+    targetAspect?: number,
   ): void {
     const srcW =
       source instanceof HTMLVideoElement ? source.videoWidth : source.width;
@@ -280,15 +285,34 @@ export class LiveFilterRenderer {
       source instanceof HTMLVideoElement ? source.videoHeight : source.height;
     if (srcW < 2 || srcH < 2) return;
 
-    // Bound preview canvas safely to <= 1280px max edge for smooth 60fps on mobile Safari
-    const maxEdge = 1280;
-    const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
-    const dstW = Math.max(2, Math.round(srcW * scale));
-    const dstH = Math.max(2, Math.round(srcH * scale));
+    const safeZoom = Math.min(2.5, Math.max(1.0, Number.isFinite(zoom) ? zoom : 1.0));
+    const srcAspect = srcW / srcH;
+    const dstAspect =
+      targetAspect && Number.isFinite(targetAspect) && targetAspect > 0.2
+        ? targetAspect
+        : srcAspect;
+
+    // Output preview canvas respects exact chosen viewfinder framing aspect (4:3, 3:4, 1:1, 16:9)
+    const maxEdge = 1080;
+    let dstW: number;
+    let dstH: number;
+    if (dstAspect >= 1) {
+      dstW = Math.min(maxEdge, Math.max(320, Math.round(srcW)));
+      dstH = Math.max(2, Math.round(dstW / dstAspect));
+    } else {
+      dstH = Math.min(maxEdge, Math.max(320, Math.round(srcH)));
+      dstW = Math.max(2, Math.round(dstH * dstAspect));
+    }
     if (this.canvas.width !== dstW || this.canvas.height !== dstH) {
       this.canvas.width = dstW;
       this.canvas.height = dstH;
     }
+
+    // Aspect-preserving cover crop + center zoom fraction in normalized source UV [0..1]
+    const aspectScaleX = srcAspect > dstAspect ? dstAspect / srcAspect : 1.0;
+    const aspectScaleY = srcAspect < dstAspect ? srcAspect / dstAspect : 1.0;
+    const cropScaleX = aspectScaleX / safeZoom;
+    const cropScaleY = aspectScaleY / safeZoom;
 
     if (
       this.backend === 'webgl2' &&
@@ -315,6 +339,7 @@ export class LiveFilterRenderer {
       gl.uniform1i(this.uniforms.u_source ?? null, 0);
       gl.uniform2f(this.uniforms.u_texelSize ?? null, 1 / dstW, 1 / dstH);
       gl.uniform1f(this.uniforms.u_mirror ?? null, mirror ? 1 : 0);
+      gl.uniform2f(this.uniforms.u_cropScale ?? null, cropScaleX, cropScaleY);
       gl.uniform1f(this.uniforms.u_saturation ?? null, p.saturation);
       gl.uniform1f(this.uniforms.u_contrast ?? null, p.contrast);
       gl.uniform1f(this.uniforms.u_brightness ?? null, p.brightness);
@@ -331,9 +356,14 @@ export class LiveFilterRenderer {
       return;
     }
 
-    // Graceful Canvas2D fallback path
+    // Graceful Canvas2D fallback path with exact matching zoom + aspect cover crop
     if (!this.ctx2d) return;
     const ctx = this.ctx2d;
+    const sw = srcW * cropScaleX;
+    const sh = srcH * cropScaleY;
+    const sx = (srcW - sw) * 0.5;
+    const sy = (srcH - sh) * 0.5;
+
     ctx.save();
     try {
       ctx.filter = buildPreviewCssFilter(filter);
@@ -344,7 +374,7 @@ export class LiveFilterRenderer {
       ctx.translate(dstW, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(source, 0, 0, dstW, dstH);
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, dstW, dstH);
     ctx.restore();
   }
 

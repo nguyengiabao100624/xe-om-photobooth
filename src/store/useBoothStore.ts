@@ -530,14 +530,18 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
         width: photo.width,
         height: photo.height,
       };
-      await darkroomVault.saveCheckInLog(entry);
-      const logs = await darkroomVault.listCheckInLogs();
-      set({ checkInLogs: logs });
+      // Optimistically update Timeline state immediately (zero IndexedDB wait!) then persist to Vault
+      set((state) => ({ checkInLogs: [entry, ...state.checkInLogs] }));
       showToast(
         booth.config.locale === 'vi'
           ? `Đã chấm công "${label}" vào Nhật ký!`
           : `Logged "${label}" to Daily Timeline!`,
       );
+      await darkroomVault.saveCheckInLog(entry);
+      const logs = await darkroomVault.listCheckInLogs();
+      if (logs.length >= get().checkInLogs.length) {
+        set({ checkInLogs: logs });
+      }
     },
 
     reopenSavedSession(record) {

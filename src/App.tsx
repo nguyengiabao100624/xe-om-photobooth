@@ -78,20 +78,31 @@ function BoothShell() {
   }, [soundEnabled]);
 
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (!useBoothStore.getState().booth.config.soundEnabled) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
       const clickable = target.closest(
-        'button:not(:disabled), [role="tab"], input[type="checkbox"]',
+        'button:not(:disabled), [role="tab"], a, input[type="checkbox"], select, label',
       ) as HTMLElement | null;
       if (!clickable) return;
-      // Skip shutter trigger itself (plays full SLR mirror-slap shutter sound)
-      if (clickable.dataset.testid === 'shutter-btn') return;
-      shutterAudio.play('click');
+      // Shutter button plays full SLR shutter sound; sound toggle handles its own confirm chime
+      if (
+        clickable.dataset.testid === 'shutter-btn' ||
+        clickable.dataset.testid === 'toggle-sound-btn'
+      ) {
+        return;
+      }
+      if (clickable.getAttribute('role') === 'tab') {
+        shutterAudio.play('tab');
+      } else if (clickable instanceof HTMLInputElement && clickable.type === 'checkbox') {
+        shutterAudio.play(clickable.checked ? 'toggle-off' : 'toggle-on');
+      } else {
+        shutterAudio.play('click');
+      }
     };
-    window.addEventListener('click', onClick, { passive: true });
-    return () => window.removeEventListener('click', onClick);
+    document.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, []);
 
   const showBooth =

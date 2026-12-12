@@ -126,6 +126,9 @@ export type RingLightPresetId =
 export type CountdownSeconds = 0 | 1 | 3 | 5 | 10;
 
 export type CaptureMode = 'exact' | 'pick-best';
+export type ViewfinderAspect = '4:3' | '3:4' | '1:1' | '16:9';
+export type FrameBorderScale = 'thin' | 'normal' | 'thick';
+export type SlotCornerStyle = 'sharp' | 'soft' | 'rounded' | 'pill';
 
 export type MirrorExportMode = 'mirror-as-preview' | 'unmirror-true-text';
 
@@ -250,6 +253,8 @@ export interface FrameConfig {
   showLogoMark: boolean;
   customOverlayDataUrl: string | null;
   customOverlayName: string | null;
+  borderScale?: FrameBorderScale;
+  slotCornerStyle?: SlotCornerStyle;
 }
 
 export interface StudioDocument {
@@ -265,6 +270,9 @@ export interface StudioDocument {
 export interface BoothConfig {
   layoutId: LayoutId;
   captureMode: CaptureMode;
+  pickBestExtraShots?: 2 | 4;
+  cameraZoom?: number; // [1.0, 2.5]
+  viewfinderAspect?: ViewfinderAspect;
   countdownSeconds: CountdownSeconds;
   mirrorPreview: boolean;
   mirrorExportMode: MirrorExportMode;

@@ -87,9 +87,11 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     });
     expect(marqueeAnim.name).toBe('kromaMarquee');
     expect(marqueeAnim.state).toBe('running');
-    // Verify Sound toggle button works cleanly on TopNav
+    // Verify Sound toggle button works cleanly on TopNav & real Web Audio sound fired on clicks!
     await page.getByTestId('toggle-sound-btn').click();
     await page.getByTestId('toggle-sound-btn').click();
+    const audioClicks = await page.evaluate(() => window.__kromaAudioPlayCount ?? 0);
+    expect(audioClicks).toBeGreaterThanOrEqual(1);
     await assertNoOverflow(page, 'Landing Lightbox 1440');
     await page.screenshot({
       path: path.join(AUDIT_DIR, '02-landing-lightbox-desktop.png'),
@@ -159,9 +161,29 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // 7. Pick-Best 6->4 & Reorder Flow on Mobile 390x844!
+    // 7. Booth Live Zoom & Viewfinder Framing Ratio + Pick-Best 6->4 & Reorder Flow on Mobile 390x844!
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('tab', { name: /Khung bố cục|Layout/i }).click();
+    // Test Viewfinder Framing Ratio (1:1 Square) & Live Camera Zoom (1.8x) visibly alter preview!
+    await page.getByTestId('booth-aspect-1:1').click();
+    await page.waitForTimeout(220);
+    const squareSize = await page.evaluate(() => {
+      const c = document.querySelector('[data-testid="viewfinder-canvas"]') as HTMLCanvasElement | null;
+      return c ? { w: c.width, h: c.height } : null;
+    });
+    expect(squareSize).not.toBeNull();
+    expect(Math.abs(squareSize!.w - squareSize!.h)).toBeLessThanOrEqual(4);
+    const sigBeforeCamZoom = await getCanvasSignature(page, '[data-testid="viewfinder-canvas"]');
+    await page.getByTestId('booth-zoom-slider').fill('1.9');
+    await page.getByTestId('booth-zoom-slider').dispatchEvent('input');
+    await page.waitForTimeout(250);
+    const sigAfterCamZoom = await getCanvasSignature(page, '[data-testid="viewfinder-canvas"]');
+    expect(sigAfterCamZoom).not.toBe(sigBeforeCamZoom);
+    // Restore 4:3 Classic & 1.0x for Pick-Best capture
+    await page.getByTestId('booth-aspect-4:3').click();
+    await page.getByTestId('booth-zoom-slider').fill('1');
+    await page.getByTestId('booth-zoom-slider').dispatchEvent('input');
+
     await page.getByTestId('booth-layout-strip-1x4').click();
     await page.getByTestId('countdown-opt-0').click();
     await page.getByTestId('toggle-pick-best').click();
@@ -282,6 +304,16 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     const sigAfterZoom = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
     expect(sigAfterZoom).not.toBe(sigBeforeZoom);
 
+    // Test Frame Border Thickness & Slot Corner Roundness visibly update the Studio strip!
+    const sigBeforeBorder = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
+    await page.getByTestId('frame-border-thick').click();
+    await page.getByTestId('frame-radius-rounded').click();
+    await page.waitForTimeout(220);
+    const sigAfterBorder = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
+    expect(sigAfterBorder).not.toBe(sigBeforeBorder);
+    await page.getByTestId('frame-border-normal').click();
+    await page.getByTestId('frame-radius-soft').click();
+
     await checkWcagAA(page, 'Studio Tab Frame (Darkroom)');
     // Verify entire 1x4 strip canvas fits cleanly inside desktop viewport (zero bottom clipping!)
     const stripBox = await page.getByTestId('studio-strip-canvas').boundingBox();
@@ -388,7 +420,8 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
 
     // Add real photobooth props, test AI Auto-Fit Face Prop & direct On-Canvas Transform Gizmo!
     await page.getByTestId('ai-autofit-prop-sunglasses').click();
-    await page.waitForTimeout(500);
+    await expect(page.getByTestId('ai-autofit-prop-sunglasses')).toBeEnabled({ timeout: 15_000 });
+    await page.waitForTimeout(250);
     await page.getByTestId('sticker-cat-props').click();
     await page.getByTestId('add-sticker-prop-helmet').click();
     await page.getByTestId('add-sticker-prop-coffee').click();
@@ -449,6 +482,20 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
     await page.getByRole('button', { name: 'Close' }).click();
+
+    // Also test 24 FPS Live Moment Video Export (decorated 720x1280 9:16 vertical reel!)
+    await page.getByTestId('export-btn-video-live').click();
+    await expect(page.getByTestId('export-done-modal')).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(450);
+    await page.screenshot({
+      path: path.join(AUDIT_DIR, '14c-export-live-video-reel-mobile.png'),
+      fullPage: false,
+    });
+    await page.getByRole('button', { name: 'Close' }).click();
+
+    // Verify real Web Audio tactile clicks fired throughout the walkthrough!
+    const totalAudioFires = await page.evaluate(() => window.__kromaAudioPlayCount ?? 0);
+    expect(totalAudioFires).toBeGreaterThanOrEqual(10);
 
     // === TIMELINE DRAWER (15) & 5-TEMPLATE DRIVER BACK-DECAL MODAL (16) on Desktop 1440x900 ===
     await page.setViewportSize({ width: 1440, height: 900 });

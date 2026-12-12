@@ -190,11 +190,13 @@ const EXPORT_ITEMS: readonly ExportCardMeta[] = [
   },
   {
     format: 'video-live',
-    labelVi: 'Video Live (MP4/WebM)',
-    labelEn: 'Live Video (MP4/WebM)',
-    subVi: 'Clip tạo dáng Life4Cut',
-    subEn: 'Life4Cut live video reel',
-    hot: false,
+    labelVi: 'Video Live 24 FPS (Reel 9:16)',
+    labelEn: '24 FPS Live Reel (9:16 MP4)',
+    subVi: 'Video HD 720×1280 giữ nguyên khung, màu & sticker động mượt',
+    subEn: 'Smooth 24-FPS 9:16 HD reel preserving frame, LUT & stickers',
+    badgeVi: 'HOT',
+    badgeEn: 'HOT',
+    hot: true,
     kind: 'motion',
   },
   {
@@ -622,7 +624,10 @@ export function StudioEditorView() {
     setBrushActive(false);
     try {
       await faceArEngine.ensureReady();
-      const geom = solveLayoutGeometry(booth.studio.layoutId, 1);
+      const geom = solveLayoutGeometry(booth.studio.layoutId, 1, {
+        borderScale: booth.studio.frame.borderScale,
+        slotCornerStyle: booth.studio.frame.slotCornerStyle,
+      });
       const photoMap = new Map(booth.capturedPool.map((p) => [p.id, p]));
       const baseStickerSize = Math.max(40, Math.round(geom.width * 0.17));
       const newStickers: StickerOverlay[] = [];
@@ -1266,6 +1271,89 @@ export function StudioEditorView() {
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Live Frame Border Size & Slot Corner Roundness Controls */}
+                <div
+                  className="grid grid-cols-1 gap-2 rounded-2xl border p-2.5 sm:grid-cols-2"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                >
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi' ? 'Độ dày viền khung' : 'Frame Border Size'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'thin', vi: 'Mỏng', en: 'Thin' },
+                          { id: 'normal', vi: 'Chuẩn', en: 'Std' },
+                          { id: 'thick', vi: 'Dày', en: 'Wide' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (booth.studio.frame.borderScale ?? 'normal') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`frame-border-${opt.id}`}
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                frame: { ...prev.frame, borderScale: opt.id },
+                              }))
+                            }
+                            className="min-h-[28px] rounded-lg border px-1.5 text-[11px] font-bold"
+                            style={{
+                              backgroundColor: active ? 'var(--hivis)' : 'var(--surface)',
+                              color: active ? 'var(--hivis-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            {locale === 'vi' ? opt.vi : opt.en}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi' ? 'Bo góc ô ảnh' : 'Slot Corners'}
+                    </p>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(
+                        [
+                          { id: 'sharp', vi: 'Vuông', en: '0px' },
+                          { id: 'soft', vi: 'Nhẹ', en: '8px' },
+                          { id: 'rounded', vi: 'Tròn', en: '22px' },
+                          { id: 'pill', vi: 'Mềm', en: '36px' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (booth.studio.frame.slotCornerStyle ?? 'soft') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`frame-radius-${opt.id}`}
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                frame: { ...prev.frame, slotCornerStyle: opt.id },
+                              }))
+                            }
+                            className="min-h-[28px] rounded-lg border px-1 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
+                              color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--primary)' : 'var(--border)',
+                            }}
+                          >
+                            {locale === 'vi' ? opt.vi : opt.en}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
 

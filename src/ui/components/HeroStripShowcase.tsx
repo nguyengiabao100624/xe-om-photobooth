@@ -222,6 +222,42 @@ export function HeroStripShowcase({ locale, onSelectPreset }: HeroStripShowcaseP
         aria-hidden="true"
       />
 
+      {/* Floating Editorial Studio Callout Chips (Figma Make Neon signature detail, desktop/tablet only) */}
+      <div
+        className="pointer-events-none absolute left-2 top-3 z-20 hidden items-center gap-2 rounded-2xl border px-3 py-2 sm:flex"
+        style={{
+          backgroundColor: 'color-mix(in oklch, var(--bg) 90%, transparent)',
+          borderColor: 'var(--border)',
+          backdropFilter: 'blur(12px)',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+        aria-hidden="true"
+      >
+        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: 'var(--hivis)' }} />
+        <div className="leading-tight">
+          <p className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
+            DIRECT FLASH
+          </p>
+          <p className="text-xs font-bold">
+            {locale === 'vi' ? 'Ánh sáng Seoul' : 'Soft & Glossy'}
+          </p>
+        </div>
+      </div>
+
+      <div
+        className="pointer-events-none absolute right-2 top-3 z-20 hidden items-center gap-1.5 rounded-full border px-3 py-1.5 sm:flex"
+        style={{
+          backgroundColor: 'color-mix(in oklch, var(--bg) 90%, transparent)',
+          borderColor: 'var(--border)',
+          backdropFilter: 'blur(12px)',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+        aria-hidden="true"
+      >
+        <Sparkle size={13} weight="fill" style={{ color: 'var(--primary)' }} />
+        <span className="font-mono-tabular text-[11px] font-bold">300 DPI · 4:3 TRUE RATIO</span>
+      </div>
+
       {/* Interactive 3D-Tilted Physical 4-Cut Strip Fan */}
       <div className="relative flex min-h-[360px] w-full items-center justify-center sm:min-h-[450px]">
         <div className="flex items-end justify-center gap-2 sm:gap-3.5">

@@ -25,10 +25,12 @@ import {
 } from '@/core/checkin/checkinDomain';
 import {
   ALL_LAYOUT_IDS,
+  computeCoverCrop,
   getTargetShotCount,
+  getViewfinderAspectRatio,
   LAYOUT_CATALOG,
 } from '@/core/layouts/layoutSolver';
-import type { CountdownSeconds, RingLightPresetId } from '@/core/types';
+import type { CountdownSeconds, RingLightPresetId, ViewfinderAspect } from '@/core/types';
 import {
   AR_FACE_PROPS,
   drawArFacePropsOnCanvas,
@@ -58,6 +60,43 @@ import { StickerThumb } from '@/ui/components/StickerThumb';
 type BoothQuickPanel = 'none' | 'ar' | 'checkin' | 'filter' | 'layout' | 'light';
 
 const COUNTDOWN_OPTIONS: CountdownSeconds[] = [0, 1, 3, 5, 10];
+const VIEWFINDER_ASPECT_OPTIONS: Array<{ id: ViewfinderAspect; vi: string; en: string }> = [
+  { id: '4:3', vi: '4:3 Chuẩn', en: '4:3 Classic' },
+  { id: '3:4', vi: '3:4 Dọc', en: '3:4 Portrait' },
+  { id: '1:1', vi: '1:1 Vuông', en: '1:1 Square' },
+  { id: '16:9', vi: '16:9 Rộng', en: '16:9 Wide' },
+];
+
+function mapFacesToCroppedViewport(
+  faces: readonly DetectedFaceAnchors[],
+  srcW: number,
+  srcH: number,
+  targetAspect: number,
+  zoom: number,
+): DetectedFaceAnchors[] {
+  const safeZoom = Math.min(2.5, Math.max(1.0, zoom));
+  const srcAspect = srcW / Math.max(1, srcH);
+  const scaleX = (srcAspect > targetAspect ? targetAspect / srcAspect : 1.0) / safeZoom;
+  const scaleY = (srcAspect < targetAspect ? srcAspect / targetAspect : 1.0) / safeZoom;
+  if (Math.abs(scaleX - 1) < 0.001 && Math.abs(scaleY - 1) < 0.001) {
+    return faces as DetectedFaceAnchors[];
+  }
+  const mx = (v: number) => (v - 0.5) / scaleX + 0.5;
+  const my = (v: number) => (v - 0.5) / scaleY + 0.5;
+  return faces.map((f) => ({
+    ...f,
+    eyeCenterX: mx(f.eyeCenterX),
+    eyeCenterY: my(f.eyeCenterY),
+    foreheadX: mx(f.foreheadX),
+    foreheadY: my(f.foreheadY),
+    leftCheekX: mx(f.leftCheekX),
+    leftCheekY: my(f.leftCheekY),
+    rightCheekX: mx(f.rightCheekX),
+    rightCheekY: my(f.rightCheekY),
+    faceWidthNorm: f.faceWidthNorm / scaleX,
+    faceHeightNorm: f.faceHeightNorm / scaleY,
+  }));
+}
 const RING_OPTIONS: RingLightPresetId[] = [
   'off',
   'daylight-5600k',
@@ -243,15 +282,24 @@ export function CaptureBoothView() {
       }
 
       if (activeSource) {
-        renderer.renderFrame(activeSource, latest.studio.filter, mirror, now);
+        const camZoom = latest.config.cameraZoom ?? 1.0;
+        const targetAspect = getViewfinderAspectRatio(latest.config.viewfinderAspect);
+        renderer.renderFrame(activeSource, latest.studio.filter, mirror, now, camZoom, targetAspect);
         if (!markedReady) {
           markedReady = true;
           setRenderReady(true);
         }
 
-        // Real-time 478-point AI Face Landmark AR Prop overlay
+        // Real-time 478-point AI Face Landmark AR Prop overlay (exact zoom & aspect aligned!)
         const propId = activeArPropRef.current;
         const ovCanvas = arOverlayCanvasRef.current;
+        const mappedFaces = mapFacesToCroppedViewport(
+          latestFacesRef.current,
+          srcW,
+          srcH,
+          targetAspect,
+          camZoom,
+        );
         if (propId !== 'none' && ovCanvas) {
           if (ovCanvas.width !== canvas.width || ovCanvas.height !== canvas.height) {
             ovCanvas.width = canvas.width || srcW;
@@ -271,7 +319,7 @@ export function CaptureBoothView() {
             ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
             drawArFacePropsOnCanvas(
               ovCtx,
-              latestFacesRef.current,
+              mappedFaces,
               propId,
               ovCanvas.width,
               ovCanvas.height,
@@ -281,34 +329,55 @@ export function CaptureBoothView() {
           }
         }
 
-        // Capture lightweight burst frames during countdown for Live Moment Video / GIF
-        if (latest.fsm.phase === 'countdown' && now - lastBurstAt > 360) {
+        // Rolling 1.4s iPhone-style Live Photo ring buffer (runs during BOTH preview & countdown so even 0s shots have smooth Live Video!)
+        const burstInterval = latest.fsm.phase === 'countdown' ? 140 : 210;
+        if (
+          (latest.fsm.phase === 'preview' || latest.fsm.phase === 'countdown') &&
+          now - lastBurstAt > burstInterval
+        ) {
           lastBurstAt = now;
           try {
+            const bw = targetAspect >= 1 ? 420 : Math.round(420 * targetAspect);
+            const bh = targetAspect >= 1 ? Math.round(420 / targetAspect) : 420;
             const mini = document.createElement('canvas');
-            mini.width = 400;
-            mini.height = 300;
+            mini.width = Math.max(80, bw);
+            mini.height = Math.max(80, bh);
             const mctx = mini.getContext('2d');
             if (mctx) {
+              const crop = computeCoverCrop(srcW, srcH, mini.width, mini.height, {
+                offsetX: 0,
+                offsetY: 0,
+                zoom: camZoom,
+              });
               if (mirror) {
-                mctx.translate(400, 0);
+                mctx.translate(mini.width, 0);
                 mctx.scale(-1, 1);
               }
-              mctx.drawImage(activeSource, 0, 0, 400, 300);
-              if (propId !== 'none' && latestFacesRef.current.length > 0) {
+              mctx.drawImage(
+                activeSource,
+                crop.sx,
+                crop.sy,
+                crop.sw,
+                crop.sh,
+                0,
+                0,
+                mini.width,
+                mini.height,
+              );
+              if (propId !== 'none' && mappedFaces.length > 0) {
                 mctx.setTransform(1, 0, 0, 1, 0, 0);
                 drawArFacePropsOnCanvas(
                   mctx,
-                  latestFacesRef.current,
+                  mappedFaces,
                   propId,
-                  400,
-                  300,
+                  mini.width,
+                  mini.height,
                   mirror,
                   now,
                 );
               }
               const url = mini.toDataURL('image/jpeg', 0.72);
-              burstBufferRef.current = [...burstBufferRef.current.slice(-3), url];
+              burstBufferRef.current = [...burstBufferRef.current.slice(-8), url];
             }
             mini.width = 0;
             mini.height = 0;
@@ -356,9 +425,17 @@ export function CaptureBoothView() {
             ? source.height
             : 720;
 
-      const capScale = Math.min(1, 1600 / Math.max(1, rawW, rawH));
-      const outW = Math.max(2, Math.round(rawW * capScale));
-      const outH = Math.max(2, Math.round(rawH * capScale));
+      const camZoom = latest.config.cameraZoom ?? 1.0;
+      const targetAspect = getViewfinderAspectRatio(latest.config.viewfinderAspect);
+      const maxEdge = 1440;
+      const outW =
+        targetAspect >= 1
+          ? Math.min(maxEdge, Math.max(480, Math.round(rawW)))
+          : Math.max(360, Math.round(Math.min(maxEdge, Math.max(480, rawH)) * targetAspect));
+      const outH =
+        targetAspect >= 1
+          ? Math.max(360, Math.round(outW / targetAspect))
+          : Math.min(maxEdge, Math.max(480, Math.round(rawH)));
 
       const snap = document.createElement('canvas');
       snap.width = outW;
@@ -370,19 +447,30 @@ export function CaptureBoothView() {
             const dctx = demoCanvasRef.current.getContext('2d');
             if (dctx) drawDemoStudioFrame(dctx, 960, 720, performance.now(), shotIndex);
           }
+          const crop = computeCoverCrop(rawW, rawH, outW, outH, {
+            offsetX: 0,
+            offsetY: 0,
+            zoom: camZoom,
+          });
           ctx.save();
           if (mirror) {
             ctx.translate(outW, 0);
             ctx.scale(-1, 1);
           }
-          ctx.drawImage(source, 0, 0, outW, outH);
+          ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, outW, outH);
           ctx.restore();
 
-          // Bake live AI-tracked AR Face Prop directly into the high-res captured frame!
+          // Bake live AI-tracked AR Face Prop directly into the zoomed & aspect-framed high-res capture!
           if (activeArPropRef.current !== 'none') {
             const freshFaces = faceArEngine.detectOnSource(source, rawW, rawH, false);
-            const facesToDraw =
-              freshFaces.length > 0 ? freshFaces : latestFacesRef.current;
+            const rawFaces = freshFaces.length > 0 ? freshFaces : latestFacesRef.current;
+            const facesToDraw = mapFacesToCroppedViewport(
+              rawFaces,
+              rawW,
+              rawH,
+              targetAspect,
+              camZoom,
+            );
             drawArFacePropsOnCanvas(
               ctx,
               facesToDraw,
@@ -469,6 +557,17 @@ export function CaptureBoothView() {
   const isShooting = phase === 'countdown' || phase === 'shutter_flash';
   const layoutMeta = LAYOUT_CATALOG[booth.config.layoutId];
   const activeCheckInSpec = CHECKIN_STATUS_CATALOG[booth.studio.checkIn.status];
+  const cameraZoom = booth.config.cameraZoom ?? 1.0;
+  const viewfinderAspect: ViewfinderAspect = booth.config.viewfinderAspect ?? '4:3';
+  const pickBestExtra = booth.config.pickBestExtraShots ?? 2;
+  const viewfinderAspectClass =
+    viewfinderAspect === '3:4'
+      ? 'aspect-[3/4]'
+      : viewfinderAspect === '1:1'
+        ? 'aspect-square'
+        : viewfinderAspect === '16:9'
+          ? 'aspect-video'
+          : 'aspect-[4/3]';
 
   const currentShotNum =
     booth.fsm.phase === 'countdown' || booth.fsm.phase === 'shutter_flash'
@@ -522,12 +621,13 @@ export function CaptureBoothView() {
 
       {/* Main auto-fit cockpit container */}
       <div className="mx-auto flex h-full min-h-0 w-full max-w-7xl flex-1 flex-col gap-2 px-3 py-2 sm:px-5 sm:py-3 md:grid md:grid-cols-12 md:grid-rows-[minmax(0,1fr)] md:gap-4">
-        {/* CENTER VIEWFINDER — True 4:3 Optical Aspect Ratio (ZERO squashing / ZERO distorted square!) */}
+        {/* CENTER VIEWFINDER — Dynamic True Optical Framing Ratio (4:3 · 3:4 · 1:1 · 16:9) + Live Zoom! */}
         <div className="relative flex h-full min-h-0 flex-1 flex-col items-center justify-center md:col-span-7 lg:col-span-8">
           <div
-            className="relative flex aspect-[4/3] max-h-full max-w-full items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200"
+            className={`relative flex ${viewfinderAspectClass} max-h-full max-w-full items-center justify-center overflow-hidden rounded-[22px] border transition-[border-width,border-color,box-shadow] duration-200`}
             style={{
-              width: 'min(100%, 760px)',
+              width: viewfinderAspect === '3:4' ? 'auto' : 'min(100%, 760px)',
+              height: viewfinderAspect === '3:4' ? '100%' : 'auto',
               backgroundColor: '#07080b',
               borderColor:
                 booth.config.ringLight === 'off' ? 'var(--border)' : ringSpec.colorHex,
@@ -765,20 +865,36 @@ export function CaptureBoothView() {
                     </div>
                   </div>
 
-                  {/* Interactive Clickable Pose Coach Prompt Pill (tap to cycle cute K-4Cut pose ideas!) */}
-                  {showPoseCoach && !isShooting && (
-                    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
-                      <motion.button
+                  {/* Interactive Floating Quick Zoom Pill (1.0× / 1.5× / 2.0×) + Clickable Pose Coach */}
+                  {!isShooting && (
+                    <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap items-center justify-between gap-2">
+                      <button
                         type="button"
-                        key={poseText}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        onClick={() => setManualPoseOffset((n) => (n + 1) % POSE_COACH_VI.length)}
-                        className="pointer-events-auto rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-[1.03] active:scale-95"
-                        title={locale === 'vi' ? 'Bấm để đổi gợi ý tạo dáng' : 'Tap for next pose idea'}
+                        data-testid="viewfinder-quick-zoom-btn"
+                        onClick={() => {
+                          const steps = [1.0, 1.35, 1.75, 2.2];
+                          const next = steps.find((z) => z > cameraZoom + 0.05) ?? 1.0;
+                          dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: next } });
+                        }}
+                        title={locale === 'vi' ? 'Bấm để phóng to/thu nhỏ ống kính (1×–2.2×)' : 'Tap to cycle camera zoom'}
+                        className="font-mono-tabular pointer-events-auto rounded-full border border-white/25 bg-black/72 px-3 py-1 text-xs font-bold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-105 active:scale-95"
                       >
-                        {poseText}
-                      </motion.button>
+                        {cameraZoom.toFixed(1)}× · {viewfinderAspect}
+                      </button>
+
+                      {showPoseCoach && (
+                        <motion.button
+                          type="button"
+                          key={poseText}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          onClick={() => setManualPoseOffset((n) => (n + 1) % POSE_COACH_VI.length)}
+                          className="pointer-events-auto mx-auto rounded-full bg-black/72 px-3.5 py-1.5 text-center text-xs font-semibold text-white shadow-lg backdrop-blur-md transition-transform hover:scale-[1.03] active:scale-95"
+                          title={locale === 'vi' ? 'Bấm để đổi gợi ý tạo dáng' : 'Tap for next pose idea'}
+                        >
+                          {poseText}
+                        </motion.button>
+                      )}
                     </div>
                   )}
 
@@ -961,19 +1077,29 @@ export function CaptureBoothView() {
                   disabled={isShooting}
                   data-testid="quick-pick-best-toggle"
                   aria-pressed={booth.config.captureMode === 'pick-best'}
-                  onClick={() =>
-                    dispatch({
-                      type: 'UPDATE_CONFIG',
-                      patch: {
-                        captureMode:
-                          booth.config.captureMode === 'exact' ? 'pick-best' : 'exact',
-                      },
-                    })
-                  }
+                  onClick={() => {
+                    // Cycle cleanly: Exact -> Pick-6 (+2) -> Pick-8 (+4) -> Exact
+                    if (booth.config.captureMode === 'exact') {
+                      dispatch({
+                        type: 'UPDATE_CONFIG',
+                        patch: { captureMode: 'pick-best', pickBestExtraShots: 2 },
+                      });
+                    } else if (pickBestExtra === 2) {
+                      dispatch({
+                        type: 'UPDATE_CONFIG',
+                        patch: { captureMode: 'pick-best', pickBestExtraShots: 4 },
+                      });
+                    } else {
+                      dispatch({
+                        type: 'UPDATE_CONFIG',
+                        patch: { captureMode: 'exact', pickBestExtraShots: 2 },
+                      });
+                    }
+                  }}
                   title={
                     locale === 'vi'
-                      ? 'Chụp dư thêm ảnh rồi chọn những tấm đẹp nhất đưa vào Studio'
-                      : 'Shoot extra frames and pick your best ones before Studio'
+                      ? 'Đổi nhanh chế độ: Đúng số ô → Chụp dư +2 chọn đẹp → Chụp dư +4 chọn đẹp'
+                      : 'Cycle capture count: Exact → Shoot +2 Pick Best → Shoot +4 Pick Best'
                   }
                   className="flex min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 text-xs font-bold transition-all active:scale-[0.97] disabled:opacity-40"
                   style={{
@@ -989,8 +1115,8 @@ export function CaptureBoothView() {
                   <span>
                     {booth.config.captureMode === 'pick-best'
                       ? locale === 'vi'
-                        ? `Chụp ${getTargetShotCount(booth.config.layoutId, 'pick-best')} chọn ${layoutMeta.slotCount}`
-                        : `Shoot ${getTargetShotCount(booth.config.layoutId, 'pick-best')} pick ${layoutMeta.slotCount}`
+                        ? `Chụp ${getTargetShotCount(booth.config.layoutId, 'pick-best', pickBestExtra)} chọn ${layoutMeta.slotCount}`
+                        : `Shoot ${getTargetShotCount(booth.config.layoutId, 'pick-best', pickBestExtra)} pick ${layoutMeta.slotCount}`
                       : locale === 'vi'
                         ? `Chụp ${layoutMeta.slotCount} tấm`
                         : `${layoutMeta.slotCount} shots`}
@@ -1289,7 +1415,7 @@ export function CaptureBoothView() {
                 )}
 
                 {quickPanel === 'layout' && (
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2.5">
                     <div className="grid grid-cols-2 gap-1.5">
                       {ALL_LAYOUT_IDS.map((lid) => {
                         const meta = LAYOUT_CATALOG[lid];
@@ -1303,7 +1429,7 @@ export function CaptureBoothView() {
                             onClick={() =>
                               dispatch({ type: 'UPDATE_CONFIG', patch: { layoutId: lid } })
                             }
-                            className="flex min-h-[36px] items-center rounded-xl border px-2.5 py-1 text-left"
+                            className="flex min-h-[34px] items-center rounded-xl border px-2.5 py-1 text-left"
                             style={{
                               backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
                               color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1318,7 +1444,177 @@ export function CaptureBoothView() {
                       })}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {/* Live Camera Framing Ratio (4:3 · 3:4 · 1:1 · 16:9) & Live Optical/Digital Zoom (1.0x – 2.5x) */}
+                    <div
+                      className="space-y-2 rounded-xl border p-2.5"
+                      style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold">
+                          {locale === 'vi' ? 'Cỡ khung ngắm' : 'Framing Ratio'}
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {VIEWFINDER_ASPECT_OPTIONS.map((opt) => {
+                            const active = viewfinderAspect === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={isShooting}
+                                data-testid={`booth-aspect-${opt.id}`}
+                                onClick={() =>
+                                  dispatch({
+                                    type: 'UPDATE_CONFIG',
+                                    patch: { viewfinderAspect: opt.id },
+                                  })
+                                }
+                                className="font-mono-tabular min-h-[26px] rounded-lg border px-2 text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: active ? 'var(--primary)' : 'var(--bg)',
+                                  color: active ? 'var(--primary-ink)' : 'var(--ink)',
+                                  borderColor: active ? 'var(--primary)' : 'var(--border)',
+                                }}
+                              >
+                                {opt.id}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="shrink-0 font-bold" style={{ color: 'var(--muted)' }}>
+                          {locale === 'vi' ? 'Zoom cam' : 'Cam Zoom'}
+                        </span>
+                        <input
+                          type="range"
+                          min={1}
+                          max={2.5}
+                          step={0.05}
+                          value={cameraZoom}
+                          disabled={isShooting}
+                          data-testid="booth-zoom-slider"
+                          aria-label={locale === 'vi' ? 'Zoom ống kính trực tiếp' : 'Live camera zoom'}
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_CONFIG',
+                              patch: { cameraZoom: Number(e.target.value) },
+                            })
+                          }
+                          className="flex-1 accent-[var(--hivis)]"
+                        />
+                        <span className="font-mono-tabular w-9 text-right font-bold">
+                          {cameraZoom.toFixed(1)}×
+                        </span>
+                        {cameraZoom > 1.01 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              dispatch({ type: 'UPDATE_CONFIG', patch: { cameraZoom: 1.0 } })
+                            }
+                            className="rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                          >
+                            1×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3-Way Pick-Best Selector: Exact / Shoot +2 Pick / Shoot +4 Pick */}
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        disabled={isShooting}
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CONFIG',
+                            patch: { captureMode: 'exact', pickBestExtraShots: 2 },
+                          })
+                        }
+                        className="min-h-[30px] rounded-lg border px-1.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor:
+                            booth.config.captureMode === 'exact' ? 'var(--primary)' : 'var(--surface)',
+                          color:
+                            booth.config.captureMode === 'exact' ? 'var(--primary-ink)' : 'var(--ink)',
+                          borderColor:
+                            booth.config.captureMode === 'exact' ? 'var(--primary)' : 'var(--border)',
+                        }}
+                      >
+                        {locale === 'vi' ? `Đúng ${layoutMeta.slotCount} tấm` : `Exact ${layoutMeta.slotCount}`}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isShooting}
+                        data-testid="toggle-pick-best"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CONFIG',
+                            patch: {
+                              captureMode:
+                                booth.config.captureMode === 'pick-best' && pickBestExtra === 2
+                                  ? 'exact'
+                                  : 'pick-best',
+                              pickBestExtraShots: 2,
+                            },
+                          })
+                        }
+                        className="min-h-[30px] rounded-lg border px-1.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 2
+                              ? 'var(--hivis)'
+                              : 'var(--surface)',
+                          color:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 2
+                              ? 'var(--hivis-ink)'
+                              : 'var(--ink)',
+                          borderColor:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 2
+                              ? 'var(--hivis)'
+                              : 'var(--border)',
+                        }}
+                      >
+                        {locale === 'vi'
+                          ? `${getTargetShotCount(booth.config.layoutId, 'pick-best', 2)} chọn ${layoutMeta.slotCount}`
+                          : `${getTargetShotCount(booth.config.layoutId, 'pick-best', 2)}→${layoutMeta.slotCount}`}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isShooting}
+                        data-testid="pick-best-8-btn"
+                        onClick={() =>
+                          dispatch({
+                            type: 'UPDATE_CONFIG',
+                            patch: { captureMode: 'pick-best', pickBestExtraShots: 4 },
+                          })
+                        }
+                        className="min-h-[30px] rounded-lg border px-1.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 4
+                              ? 'var(--hivis)'
+                              : 'var(--surface)',
+                          color:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 4
+                              ? 'var(--hivis-ink)'
+                              : 'var(--ink)',
+                          borderColor:
+                            booth.config.captureMode === 'pick-best' && pickBestExtra === 4
+                              ? 'var(--hivis)'
+                              : 'var(--border)',
+                        }}
+                      >
+                        {locale === 'vi'
+                          ? `${getTargetShotCount(booth.config.layoutId, 'pick-best', 4)} chọn ${layoutMeta.slotCount}`
+                          : `${getTargetShotCount(booth.config.layoutId, 'pick-best', 4)}→${layoutMeta.slotCount}`}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <div className="flex items-center gap-1">
                         <Timer size={14} style={{ color: 'var(--muted)' }} aria-hidden="true" />
                         {COUNTDOWN_OPTIONS.map((sec) => (
@@ -1330,7 +1626,7 @@ export function CaptureBoothView() {
                             onClick={() =>
                               dispatch({ type: 'UPDATE_CONFIG', patch: { countdownSeconds: sec } })
                             }
-                            className="font-mono-tabular min-h-[30px] min-w-[32px] rounded-lg border px-1.5 text-[11px] font-bold"
+                            className="font-mono-tabular min-h-[28px] min-w-[30px] rounded-lg border px-1.5 text-[11px] font-bold"
                             style={{
                               backgroundColor:
                                 booth.config.countdownSeconds === sec ? 'var(--hivis)' : 'var(--surface)',
@@ -1344,36 +1640,6 @@ export function CaptureBoothView() {
                           </button>
                         ))}
                       </div>
-
-                      <button
-                        type="button"
-                        disabled={isShooting}
-                        data-testid="toggle-pick-best"
-                        onClick={() =>
-                          dispatch({
-                            type: 'UPDATE_CONFIG',
-                            patch: {
-                              captureMode:
-                                booth.config.captureMode === 'exact' ? 'pick-best' : 'exact',
-                            },
-                          })
-                        }
-                        className="flex min-h-[30px] items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold"
-                        style={{
-                          backgroundColor:
-                            booth.config.captureMode === 'pick-best' ? 'var(--primary)' : 'var(--surface)',
-                          color:
-                            booth.config.captureMode === 'pick-best' ? 'var(--primary-ink)' : 'var(--ink)',
-                          borderColor: 'var(--border)',
-                        }}
-                      >
-                        <Sliders size={13} aria-hidden="true" />
-                        <span>
-                          {booth.config.captureMode === 'pick-best'
-                            ? t.booth.pickBestOn
-                            : t.booth.pickBestOff}
-                        </span>
-                      </button>
                     </div>
                   </div>
                 )}
