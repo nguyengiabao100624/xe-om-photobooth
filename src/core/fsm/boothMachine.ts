@@ -54,7 +54,7 @@ export const DEFAULT_FRAME: FrameConfig = {
   customColor: null,
   showDateStamp: true,
   dateStampFormat: 'YYYY.MM.DD',
-  caption: 'KROMA STUDIO',
+  caption: 'HARUKI STUDIO',
   showLogoMark: true,
   customOverlayDataUrl: null,
   customOverlayName: null,

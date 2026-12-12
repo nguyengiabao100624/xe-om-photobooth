@@ -61,7 +61,7 @@ export function ExportDoneModal() {
       });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({
-          title: 'XE ÔM PTB · KROMA STUDIO',
+          title: 'XE ÔM PTB · HARUKI STUDIO',
           text:
             locale === 'vi'
               ? 'Ảnh 4-cut vừa chụp tại XE ÔM PTB Studio!'

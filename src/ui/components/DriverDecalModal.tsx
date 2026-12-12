@@ -17,13 +17,7 @@ export function DriverDecalModal() {
   const showToast = useBoothStore((s) => s.showToast);
   const t = COPY[locale];
 
-  const defaultUrl =
-    typeof window !== 'undefined' &&
-    window.location.href.startsWith('http') &&
-    !window.location.hostname.includes('127.0.0.1') &&
-    !window.location.hostname.includes('localhost')
-      ? window.location.href
-      : 'https://nguyengiabao100624.github.io/xe-om-photobooth/';
+  const defaultUrl = 'https://xeomptb.io.vn/';
 
   const [templateId, setTemplateId] = useState<DecalTemplateId>('hivis-street');
   const [targetUrl, setTargetUrl] = useState(defaultUrl);

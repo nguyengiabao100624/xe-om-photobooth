@@ -23,7 +23,7 @@ describe('Layer 4 (Domain 16): VietQR EMVCo Payload, CRC-16 & Hostile Input Edge
           bankBin: bank.bin,
           accountNumber: '098765432100',
           amountVnd: amount,
-          transferNote: 'Ủng hộ Kroma Booth — cà phê sữa đá!',
+          transferNote: 'Ủng hộ Haruki Studio — cà phê sữa đá!',
         });
 
         const check = verifyVietQrPayload(res.payload);

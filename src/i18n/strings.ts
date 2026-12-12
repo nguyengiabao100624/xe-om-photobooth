@@ -156,7 +156,7 @@ export interface CopyDictionary {
 export const COPY: Record<Locale, CopyDictionary> = {
   vi: {
     brandName: 'XE ÔM PTB',
-    brandSub: 'KROMA STUDIO',
+    brandSub: 'HARUKI STUDIO',
     navBooth: 'Buồng chụp',
     navTimeline: 'Nhật ký',
     navDecal: 'Decal tài xế',
@@ -183,7 +183,7 @@ export const COPY: Record<Locale, CopyDictionary> = {
     decalSectionDesc:
       'Bạn muốn dán quảng bá sau lưng áo khoác xe ôm công nghệ? Xuất sẵn file decal chuẩn in 300 DPI tương phản cao, quét mượt ngay cả khi dừng đèn đỏ.',
     decalSectionCta: 'Mở trình tạo Decal QR',
-    footerLine: 'XE ÔM PTB · KROMA STUDIO — Dự án photobooth miễn phí, 100% xử lý trên thiết bị người dùng.',
+    footerLine: 'XE ÔM PTB · HARUKI STUDIO — Dự án photobooth miễn phí, 100% xử lý trên thiết bị người dùng.',
     booth: {
       startShoot: 'Chụp ngay',
       cancel: 'Hủy',
@@ -316,7 +316,7 @@ export const COPY: Record<Locale, CopyDictionary> = {
   },
   en: {
     brandName: 'XE ÔM PTB',
-    brandSub: 'KROMA STUDIO',
+    brandSub: 'HARUKI STUDIO',
     navBooth: 'Booth',
     navTimeline: 'Timeline',
     navDecal: 'Rider Decal',
@@ -343,7 +343,7 @@ export const COPY: Record<Locale, CopyDictionary> = {
     decalSectionDesc:
       'Promoting your photobooth on ride-hailing drivers’ jackets? Generate a high-contrast 300-DPI scannable A5 decal poster in one click.',
     decalSectionCta: 'Open Decal QR Maker',
-    footerLine: 'XE ÔM PTB · KROMA STUDIO — Free, privacy-first browser photobooth.',
+    footerLine: 'XE ÔM PTB · HARUKI STUDIO — Free, privacy-first browser photobooth.',
     booth: {
       startShoot: 'Capture',
       cancel: 'Cancel',

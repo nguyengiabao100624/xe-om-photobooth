@@ -331,7 +331,7 @@ async function prepareLiveReelRenderer(
   bgCtx.fillStyle = isLight ? '#475569' : '#94a3b8';
   bgCtx.font = '600 18px "JetBrains Mono", monospace';
   bgCtx.textAlign = 'center';
-  const caption = studio.frame.caption?.trim() || 'KROMA STUDIO';
+  const caption = studio.frame.caption?.trim() || 'HARUKI STUDIO';
   bgCtx.fillText(`${caption.toUpperCase()}  ·  24 FPS LIVE REEL`, width / 2, height - 48, width - 80);
   bgCtx.restore();
 
@@ -792,7 +792,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
         return {
           blob: mp4Blob,
           previewUrl: URL.createObjectURL(mp4Blob),
-          fileName: `kroma-live-reel-${stamp}.mp4`,
+          fileName: `haruki-live-reel-${stamp}.mp4`,
           mimeType: 'video/mp4',
           byteSize: mp4Blob.size,
           width: reel.width,
@@ -808,7 +808,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
         return {
           blob: recBlob,
           previewUrl: URL.createObjectURL(recBlob),
-          fileName: `kroma-live-reel-${stamp}.${isMp4 ? 'mp4' : 'webm'}`,
+          fileName: `haruki-live-reel-${stamp}.${isMp4 ? 'mp4' : 'webm'}`,
           mimeType: recBlob.type,
           byteSize: recBlob.size,
           width: reel.width,
@@ -847,7 +847,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
       return {
         blob: gifBlob,
         previewUrl: URL.createObjectURL(gifBlob),
-        fileName: `kroma-boomerang-${stamp}.gif`,
+        fileName: `haruki-boomerang-${stamp}.gif`,
         mimeType: 'image/gif',
         byteSize: gifBlob.size,
         width: frameW,
@@ -901,7 +901,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
           return {
             blob: pdfBlob,
             previewUrl: sheetCanvas.toDataURL('image/png'),
-            fileName: `kroma-print-4x6-${stamp}.pdf`,
+            fileName: `haruki-print-4x6-${stamp}.pdf`,
             mimeType: 'application/pdf',
             byteSize: pdfBlob.size,
             width: sheetCanvas.width,
@@ -915,7 +915,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
         return {
           blob,
           previewUrl: URL.createObjectURL(blob),
-          fileName: `kroma-print-4x6-${stamp}.png`,
+          fileName: `haruki-print-4x6-${stamp}.png`,
           mimeType: actualMime,
           byteSize: blob.size,
           width: sheetCanvas.width,
@@ -942,7 +942,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
         return {
           blob,
           previewUrl: URL.createObjectURL(blob),
-          fileName: `kroma-story-9x16-${stamp}.png`,
+          fileName: `haruki-story-9x16-${stamp}.png`,
           mimeType: actualMime,
           byteSize: blob.size,
           width: storyCanvas.width,
@@ -970,7 +970,7 @@ export async function runStripExport(params: RunExportParams): Promise<ExportRes
     return {
       blob,
       previewUrl: URL.createObjectURL(blob),
-      fileName: `kroma-strip-${stamp}.${ext}`,
+      fileName: `haruki-strip-${stamp}.${ext}`,
       mimeType: actualMime,
       byteSize: blob.size,
       width: stripCanvas.width,

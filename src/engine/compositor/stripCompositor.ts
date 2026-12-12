@@ -852,7 +852,7 @@ export async function composeStripCanvas(
       metaParts.push(formatFooterDate(latestTs, studio.frame.dateStampFormat));
     }
     if (studio.frame.showLogoMark) {
-      metaParts.push('KROMA STUDIO');
+      metaParts.push('HARUKI STUDIO');
     }
     if (metaParts.length > 0) {
       ctx.fillStyle = mutedColor;
@@ -1080,7 +1080,7 @@ export async function composeStoryCard9x16(
   ctx.font = '700 22px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('XE ÔM PTB · KROMA STUDIO', 64, 108);
+  ctx.fillText('XE ÔM PTB · HARUKI STUDIO', 64, 108);
 
   ctx.fillStyle = inkMuted;
   ctx.textAlign = 'right';
@@ -1215,7 +1215,7 @@ export async function composeStoryCard9x16(
     // Big editorial headline
     ctx.fillStyle = inkPrimary;
     ctx.font = '700 36px "Bricolage Grotesque", sans-serif';
-    const caption = opts.studio?.frame.caption?.trim() || 'KROMA STUDIO';
+    const caption = opts.studio?.frame.caption?.trim() || 'HARUKI STUDIO';
     ctx.fillText(caption, colX + 26, cardY + 124, colW - 52);
 
     // Sub-details: Time, Location, Filter look
@@ -1276,7 +1276,7 @@ export async function composeStoryCard9x16(
     ctx.font = '700 32px "Bricolage Grotesque", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(opts.studio?.frame.caption?.trim() || 'XE ÔM PTB · KROMA STUDIO', 100, cardY + 48);
+    ctx.fillText(opts.studio?.frame.caption?.trim() || 'XE ÔM PTB · HARUKI STUDIO', 100, cardY + 48);
 
     ctx.fillStyle = inkMuted;
     ctx.font = '600 22px "JetBrains Mono", monospace';
@@ -1289,7 +1289,7 @@ export async function composeStoryCard9x16(
   ctx.font = '700 22px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('XE ÔM PTB · KROMA STUDIO · 100% ON-DEVICE', storyW / 2, storyH - 64);
+  ctx.fillText('XE ÔM PTB · HARUKI STUDIO · XEOMPTB.IO.VN', storyW / 2, storyH - 64);
 
   return out;
 }

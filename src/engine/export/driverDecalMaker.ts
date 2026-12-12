@@ -278,8 +278,7 @@ export async function generateDriverDecalCanvas(
 
   // Render ISO-18004 Error-Correction Level H QR code (survives rain, scratches & low light!)
   const qrCanvas = document.createElement('canvas');
-  const safeUrl =
-    opts.targetUrl.trim() || 'https://nguyengiabao100624.github.io/xe-om-photobooth/';
+  const safeUrl = opts.targetUrl.trim() || 'https://xeomptb.io.vn/';
   await QRCode.toCanvas(qrCanvas, safeUrl, {
     width: qrBoxSize - 92,
     margin: 1,
@@ -364,15 +363,15 @@ export async function generateDriverDecalCanvas(
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   ctx.font = '600 30px "JetBrains Mono", monospace';
-  ctx.fillText(safeUrl.replace(/^https?:\/\//, ''), width / 2, 1814, width - 340);
+  ctx.fillText(safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''), width / 2, 1814, width - 340);
 
   // Privacy Trust Footnote
   ctx.fillStyle = tpl.mutedInk;
   ctx.font = '600 28px "Be Vietnam Pro", system-ui, sans-serif';
   ctx.fillText(
     opts.locale === 'vi'
-      ? 'Chụp 1 tay cực nhanh · 100% ảnh ở lại trên điện thoại bạn · XE ÔM PTB STUDIO'
-      : 'One-handed mobile studio · 100% private on-device · XE OM PTB STUDIO',
+      ? 'Chụp 1 tay cực nhanh · 100% ảnh ở lại trên điện thoại bạn · xeomptb.io.vn'
+      : 'One-handed mobile studio · 100% private on-device · xeomptb.io.vn',
     width / 2,
     1940,
     width - 140,

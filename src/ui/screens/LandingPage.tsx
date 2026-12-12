@@ -84,10 +84,7 @@ export function LandingPage() {
   useEffect(() => {
     let cancelled = false;
     void generateDriverDecalCanvas({
-      targetUrl:
-        typeof window !== 'undefined' && window.location.href.startsWith('http')
-          ? window.location.href
-          : 'https://nguyengiabao100624.github.io/xe-om-photobooth/',
+      targetUrl: 'https://xeomptb.io.vn/',
       headline: locale === 'vi' ? 'KẸT XE CHÁN QUÁ?' : 'STUCK IN TRAFFIC?',
       subline:
         locale === 'vi'

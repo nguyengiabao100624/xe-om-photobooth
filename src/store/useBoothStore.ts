@@ -641,7 +641,7 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
         id: `ses-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        title: booth.studio.frame.caption || 'KROMA STRIP',
+        title: booth.studio.frame.caption || 'HARUKI STUDIO',
         thumbnailDataUrl: thumbUrl,
         capturedPool: booth.capturedPool,
         studio: booth.studio,

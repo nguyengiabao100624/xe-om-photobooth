@@ -98,7 +98,7 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('export-download-btn').click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/^kroma-strip-.*\.png$/);
+    expect(download.suggestedFilename()).toMatch(/^haruki-strip-.*\.png$/);
     const savedPath = await download.path();
     expect(savedPath).toBeTruthy();
     const fileBuf = fs.readFileSync(savedPath!);
