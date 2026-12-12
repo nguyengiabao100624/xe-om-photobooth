@@ -192,25 +192,51 @@ export const MAX_SAFE_CANVAS_PIXELS = 12_000_000;
 export function solveLayoutGeometry(
   layoutId: LayoutId,
   scale = 1,
-  options?: { borderScale?: FrameBorderScale; slotCornerStyle?: SlotCornerStyle },
+  options?: {
+    borderScale?: FrameBorderScale;
+    slotCornerStyle?: SlotCornerStyle;
+    slotAspect?: ViewfinderAspect;
+  },
 ): LayoutGeometry {
   const meta = LAYOUT_CATALOG[layoutId];
   const rawScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-
-  // Clamp scale so pixel area never exceeds MAX_SAFE_CANVAS_PIXELS
-  const baseArea = meta.baseWidth * meta.baseHeight;
-  const maxAllowedScale = Math.sqrt(MAX_SAFE_CANVAS_PIXELS / baseArea);
-  const safeScale = Math.min(rawScale, maxAllowedScale);
 
   const borderFactor =
     options?.borderScale === 'thin'
       ? 0.62
       : options?.borderScale === 'thick'
         ? 1.44
-        : 1.0;
+        : options?.borderScale === 'extra-thick'
+          ? 1.78
+          : 1.0;
+
+  // Compute unscaled target dimensions first (honoring exact slotAspect like 3:4 portrait when specified!)
+  const baseOuterX = Math.max(4, Math.round(meta.outerPaddingX * borderFactor));
+  const baseOuterTop = Math.max(4, Math.round(meta.outerPaddingTop * borderFactor));
+  const baseGapX = Math.round(meta.gapX * borderFactor);
+  const baseGapY = Math.round(meta.gapY * borderFactor);
+  const baseUsableW = Math.max(1, meta.baseWidth - baseOuterX * 2 - baseGapX * (meta.cols - 1));
+  const baseSlotW = Math.floor(baseUsableW / meta.cols);
+
+  const effectiveBaseHeight = options?.slotAspect
+    ? (() => {
+        const targetRatio = getViewfinderAspectRatio(options.slotAspect);
+        const exactSlotH = Math.max(24, Math.round(baseSlotW / targetRatio));
+        return (
+          baseOuterTop +
+          exactSlotH * meta.rows +
+          baseGapY * (meta.rows - 1) +
+          meta.footerHeight
+        );
+      })()
+    : meta.baseHeight;
+
+  // Clamp scale so pixel area never exceeds MAX_SAFE_CANVAS_PIXELS
+  const baseArea = meta.baseWidth * effectiveBaseHeight;
+  const maxAllowedScale = Math.sqrt(MAX_SAFE_CANVAS_PIXELS / Math.max(1, baseArea));
+  const safeScale = Math.min(rawScale, maxAllowedScale);
 
   const width = Math.max(16, Math.round(meta.baseWidth * safeScale));
-  const height = Math.max(16, Math.round(meta.baseHeight * safeScale));
   const outerPaddingX = Math.max(4, Math.round(meta.outerPaddingX * borderFactor * safeScale));
   const outerPaddingTop = Math.max(4, Math.round(meta.outerPaddingTop * borderFactor * safeScale));
   const footerHeight = Math.round(meta.footerHeight * safeScale);
@@ -218,13 +244,22 @@ export function solveLayoutGeometry(
   const gapY = Math.round(meta.gapY * borderFactor * safeScale);
 
   const usableWidth = Math.max(1, width - outerPaddingX * 2 - gapX * (meta.cols - 1));
-  const usableHeight = Math.max(
-    1,
-    height - outerPaddingTop - footerHeight - gapY * (meta.rows - 1),
-  );
-
   const slotW = Math.floor(usableWidth / meta.cols);
-  const slotH = Math.floor(usableHeight / meta.rows);
+
+  let slotH: number;
+  let height: number;
+  if (options?.slotAspect) {
+    const targetRatio = getViewfinderAspectRatio(options.slotAspect);
+    slotH = Math.max(16, Math.round(slotW / targetRatio));
+    height = outerPaddingTop + slotH * meta.rows + gapY * (meta.rows - 1) + footerHeight;
+  } else {
+    height = Math.max(16, Math.round(meta.baseHeight * safeScale));
+    const usableHeight = Math.max(
+      1,
+      height - outerPaddingTop - footerHeight - gapY * (meta.rows - 1),
+    );
+    slotH = Math.floor(usableHeight / meta.rows);
+  }
 
   const baseRadius =
     options?.slotCornerStyle === 'sharp'

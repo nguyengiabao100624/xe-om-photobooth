@@ -1,9 +1,18 @@
 import type { CapturedPhoto } from '@/core/types';
 
-export const MAX_UPLOAD_FILE_BYTES = 25 * 1024 * 1024; // 25MB guard
-export const MAX_DECODED_EDGE_PX = 2048; // Protects Safari mobile RAM against 12K decompression bombs
+export const MAX_UPLOAD_FILE_BYTES = 80 * 1024 * 1024; // 80MB guard (handles 50MP–200MP flagship phone photos safely!)
+export const MAX_DECODED_EDGE_PX = 2048; // Protects mobile RAM against 12K decompression bombs while staying crisp 300-DPI
 
-export type SniffedImageFormat = 'png' | 'jpeg' | 'webp' | 'gif' | 'heic' | 'svg' | 'unknown';
+export type SniffedImageFormat =
+  | 'png'
+  | 'jpeg'
+  | 'webp'
+  | 'gif'
+  | 'avif'
+  | 'bmp'
+  | 'heic'
+  | 'svg'
+  | 'unknown';
 
 /**
  * Sniffs true binary file magic bytes — NEVER trusts file extensions or MIME types alone!
@@ -26,7 +35,7 @@ export function sniffImageMagicBytes(bytes: Uint8Array): SniffedImageFormat {
     return 'png';
   }
 
-  // JPEG: FF D8 FF
+  // JPEG / JFIF / EXIF: FF D8 FF
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return 'jpeg';
   }
@@ -50,10 +59,18 @@ export function sniffImageMagicBytes(bytes: Uint8Array): SniffedImageFormat {
     return 'gif';
   }
 
-  // HEIC / HEIF ISO BMFF box: .... ftyp (heic / heix / mif1 / msf1)
+  // BMP: BM
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
+    return 'bmp';
+  }
+
+  // ISO BMFF box: .... ftyp (AVIF vs HEIC/HEIF)
   if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
     const brand = String.fromCharCode(bytes[8]!, bytes[9]!, bytes[10]!, bytes[11]!);
-    if (['heic', 'heix', 'hevc', 'mif1', 'msf1', 'avif'].includes(brand)) {
+    if (['avif', 'avis'].includes(brand)) {
+      return 'avif';
+    }
+    if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)) {
       return 'heic';
     }
   }
@@ -133,9 +150,31 @@ export interface DecodedUploadError {
 
 export type SafeDecodeOutcome = DecodedUploadResult | DecodedUploadError;
 
+function mimeForFormat(format: SniffedImageFormat, fallbackType?: string): string {
+  switch (format) {
+    case 'png':
+      return 'image/png';
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'avif':
+      return 'image/avif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'heic':
+      return 'image/heic';
+    default:
+      return fallbackType || 'application/octet-stream';
+  }
+}
+
 /**
- * Safely validates, sniffs magic bytes, downscales below 2048px, and re-encodes
- * any uploaded image into a guaranteed clean, CORS-safe, EXIF-upright dataUrl.
+ * Safely validates, sniffs magic bytes, streams via createImageBitmap (with HTMLImageElement fallback),
+ * downscales cleanly below 2048px (accepting 50MP–200MP flagship phone photos up to 80MB!),
+ * and re-encodes into a guaranteed clean, CORS-safe, EXIF-upright dataUrl.
  */
 export async function decodeUploadedImageSafe(
   file: File,
@@ -153,14 +192,16 @@ export async function decodeUploadedImageSafe(
     return {
       ok: false,
       code: 'too-large',
-      messageVi: 'Ảnh vượt quá 25MB. Hãy chọn ảnh dung lượng nhỏ hơn để tránh đầy bộ nhớ.',
-      messageEn: 'Image exceeds 25MB limit.',
+      messageVi: 'Ảnh vượt quá 80MB. Hãy chọn ảnh dung lượng nhỏ hơn để tránh đầy bộ nhớ.',
+      messageEn: 'Image exceeds 80MB limit.',
     };
   }
 
-  let buffer: ArrayBuffer;
+  let headBytes: Uint8Array;
   try {
-    buffer = await file.arrayBuffer();
+    // Only slice the first 512 bytes for instant magic-byte sniffing — avoids duplicating huge 40MB buffers in RAM!
+    const headBuf = await file.slice(0, 512).arrayBuffer();
+    headBytes = new Uint8Array(headBuf);
   } catch {
     return {
       ok: false,
@@ -170,27 +211,63 @@ export async function decodeUploadedImageSafe(
     };
   }
 
-  const format = sniffImageMagicBytes(new Uint8Array(buffer));
+  const format = sniffImageMagicBytes(headBytes);
   if (format === 'svg') {
     return {
       ok: false,
       code: 'svg-blocked',
-      messageVi: 'Chặn tệp SVG vì lý do bảo mật (chống mã độc XSS nhúng trong SVG). Hãy dùng PNG/JPG/WebP.',
-      messageEn: 'SVG files are blocked for security (XSS protection). Please use PNG, JPG, or WebP.',
+      messageVi:
+        'Chặn tệp SVG vì lý do bảo mật (chống mã độc XSS nhúng trong SVG). Hãy dùng PNG/JPG/WebP/AVIF.',
+      messageEn:
+        'SVG files are blocked for security (XSS protection). Please use PNG, JPG, WebP, or AVIF.',
     };
   }
   if (format === 'unknown') {
     return {
       ok: false,
       code: 'invalid-format',
-      messageVi: 'Tệp không phải ảnh hợp lệ (hỗ trợ PNG, JPEG, WebP, GIF).',
-      messageEn: 'Unsupported or corrupted file (supports PNG, JPEG, WebP, GIF).',
+      messageVi: 'Tệp không phải ảnh hợp lệ (hỗ trợ JPG, PNG, WebP, AVIF, GIF, BMP).',
+      messageEn: 'Unsupported or corrupted file (supports JPG, PNG, WebP, AVIF, GIF, BMP).',
     };
   }
 
-  const blob = new Blob([buffer], { type: file.type || `image/${format}` });
-  const objectUrl = URL.createObjectURL(blob);
+  const properMime = mimeForFormat(format, file.type);
+  const typedBlob = file.type === properMime ? file : new Blob([file], { type: properMime });
 
+  // Path 1: Hardware-accelerated createImageBitmap (auto-EXIF orientation + low peak RAM on Android/iOS!)
+  if (typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(typedBlob);
+      const natW = bitmap.width;
+      const natH = bitmap.height;
+      if (natW >= 2 && natH >= 2) {
+        const scale = Math.min(1, MAX_DECODED_EDGE_PX / Math.max(natW, natH));
+        const outW = Math.max(2, Math.round(natW * scale));
+        const outH = Math.max(2, Math.round(natH * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = outW;
+        canvas.height = outH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(bitmap, 0, 0, outW, outH);
+          const outMime = options?.preserveAlpha ? 'image/png' : 'image/jpeg';
+          const dataUrl = canvas.toDataURL(outMime, 0.93);
+          canvas.width = 0;
+          canvas.height = 0;
+          return { ok: true, dataUrl, width: outW, height: outH, format };
+        }
+      }
+    } catch {
+      /* Fall through cleanly to HTMLImageElement decoder below */
+    } finally {
+      bitmap?.close();
+    }
+  }
+
+  // Path 2: Standard HTMLImageElement fallback (handles iOS Safari HEIC & older WebViews!)
+  const objectUrl = URL.createObjectURL(typedBlob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -215,12 +292,10 @@ export async function decodeUploadedImageSafe(
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas2D unavailable');
 
-    // Note: Modern browsers respect EXIF orientation automatically in HTMLImageElement + drawImage
     ctx.drawImage(img, 0, 0, outW, outH);
 
-    const mime = options?.preserveAlpha || format === 'png' || format === 'webp' ? 'image/png' : 'image/jpeg';
-    const dataUrl = canvas.toDataURL(mime, 0.93);
-    // Explicitly reclaim canvas memory immediately (iOS Safari hygiene!)
+    const outMime = options?.preserveAlpha ? 'image/png' : 'image/jpeg';
+    const dataUrl = canvas.toDataURL(outMime, 0.93);
     canvas.width = 0;
     canvas.height = 0;
 
@@ -230,7 +305,8 @@ export async function decodeUploadedImageSafe(
       return {
         ok: false,
         code: 'heic-unsupported',
-        messageVi: 'Trình duyệt này chưa giải mã trực tiếp ảnh HEIC từ iPhone. Hãy chuyển sang JPG/PNG (hoặc đổi cài đặt Camera iPhone -> Tương thích nhất).',
+        messageVi:
+          'Trình duyệt Android này chưa đọc trực tiếp file HEIC của iPhone. Hãy chụp lại dạng JPG/PNG hoặc gửi ảnh qua Zalo rồi lưu về máy nhé!',
         messageEn: 'This browser cannot decode HEIC natively. Please convert to JPG/PNG first.',
       };
     }

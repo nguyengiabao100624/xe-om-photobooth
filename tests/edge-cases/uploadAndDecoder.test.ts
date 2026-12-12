@@ -25,6 +25,10 @@ describe('Layer 4 (Domains 1, 4, 5, 7, 12): Upload Security, Magic Bytes, EXIF, 
     const heic = new Uint8Array([
       0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
     ]);
+    const avif = new Uint8Array([
+      0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66,
+    ]);
+    const bmp = new Uint8Array([0x42, 0x4d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     const svgXss = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
     const xmlSvgXss = new TextEncoder().encode('<?xml version="1.0"?><svg onload="alert(1)"/>');
     const exeMz = new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0, 0, 0, 0, 0, 0, 0]);
@@ -35,6 +39,8 @@ describe('Layer 4 (Domains 1, 4, 5, 7, 12): Upload Security, Magic Bytes, EXIF, 
     expect(sniffImageMagicBytes(webp)).toBe('webp');
     expect(sniffImageMagicBytes(gif)).toBe('gif');
     expect(sniffImageMagicBytes(heic)).toBe('heic');
+    expect(sniffImageMagicBytes(avif)).toBe('avif');
+    expect(sniffImageMagicBytes(bmp)).toBe('bmp');
     expect(sniffImageMagicBytes(svgXss)).toBe('svg');
     expect(sniffImageMagicBytes(xmlSvgXss)).toBe('svg');
     expect(sniffImageMagicBytes(exeMz)).toBe('unknown');

@@ -296,4 +296,30 @@ test.describe('Layer 5: Real Browser E2E, Pixel & Binary Verification, Check-In,
     await page.getByTestId('confirm-wipe-vault-btn').click();
     await expect(page.getByTestId('studio-toast')).toContainText(/xóa sạch|Wiped/i);
   });
+
+  test('Upload Photos Studio ("Ghép ảnh từ máy"): Upload 2 local photos -> Staging gallery -> 1-tap Enter Studio with true 3:4/16:9 ratio & Game-Avatar Border', async ({
+    page,
+  }) => {
+    const validPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAFklEQVR4nGP4z8DwHwyYGBgYGKAiAAAC5AQB3K2hRAAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await page.goto('/');
+    await page.getByTestId('hero-start-upload').click();
+    await expect(page.getByTestId('upload-studio-panel')).toBeVisible();
+
+    await page.getByTestId('booth-file-input').setInputFiles([
+      { name: 'ride-1.png', mimeType: 'image/png', buffer: validPng },
+      { name: 'ride-2.png', mimeType: 'image/png', buffer: validPng },
+    ]);
+
+    await expect(page.getByTestId('upload-enter-studio-btn')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('upload-enter-studio-btn').click();
+    await expect(page.getByTestId('studio-strip-canvas')).toHaveAttribute(
+      'data-render-status',
+      'ready',
+      { timeout: 15_000 },
+    );
+    expect(await isCanvasUniformOrBlank(page, '[data-testid="studio-strip-canvas"]')).toBe(false);
+  });
 });

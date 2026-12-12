@@ -272,6 +272,12 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
           layoutId: effectiveLayout,
           selectedSlotIds: nextSelected,
           mirrorExportMode: nextConfig.mirrorExportMode,
+          frame: {
+            ...state.studio.frame,
+            ...(event.patch.viewfinderAspect !== undefined
+              ? { slotAspect: event.patch.viewfinderAspect }
+              : {}),
+          },
         },
         state.capturedPool,
       );
@@ -532,6 +538,10 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
           ...state.studio,
           layoutId: state.config.layoutId,
           selectedSlotIds: [],
+          frame: {
+            ...state.studio.frame,
+            slotAspect: state.config.viewfinderAspect ?? state.studio.frame.slotAspect,
+          },
         },
         [],
       );
@@ -893,6 +903,65 @@ export function boothReducer(state: BoothState, event: BoothEvent): TransitionRe
           // FIX caught by fast-check fuzz #594: clear cameraSwitching whenever leaving preview or entering upload!
           cameraSwitching: leavingPreview || sourceMode !== 'camera' ? false : state.cameraSwitching,
           activeCameraId: sourceMode !== 'camera' ? null : state.activeCameraId,
+          lastError: null,
+        },
+        effects,
+      };
+    }
+
+    case 'REMOVE_UPLOADED_PHOTO': {
+      if (state.fsm.phase !== 'preview' || state.fsm.sourceMode !== 'upload') {
+        return { state, effects };
+      }
+      const nextPool = state.capturedPool.filter((p) => p.id !== event.photoId);
+      const slotCap = LAYOUT_CATALOG[state.studio.layoutId].slotCount;
+      const nextSelected = autoFillSelectedSlots(
+        state.studio.selectedSlotIds.filter((id) => id !== event.photoId),
+        nextPool,
+        slotCap,
+      );
+      return {
+        state: {
+          ...state,
+          capturedPool: nextPool,
+          studio: sanitizeStudio({ ...state.studio, selectedSlotIds: nextSelected }, nextPool),
+        },
+        effects,
+      };
+    }
+
+    case 'ENTER_STUDIO_FROM_UPLOAD': {
+      if (state.fsm.phase !== 'preview' || state.capturedPool.length === 0) {
+        return { state, effects };
+      }
+      const poolLen = state.capturedPool.length;
+      const currentCap = LAYOUT_CATALOG[state.config.layoutId].slotCount;
+      // If user uploaded 1–3 photos while on a 4-shot layout, adapt cleanly so Studio opens with ZERO empty slots!
+      const targetLayout: LayoutId =
+        poolLen >= currentCap
+          ? state.config.layoutId
+          : poolLen === 1
+            ? 'polaroid-1x1'
+            : poolLen === 2
+              ? 'duo-1x2'
+              : poolLen === 3
+                ? 'strip-1x3'
+                : 'strip-1x4';
+      const slotCap = LAYOUT_CATALOG[targetLayout].slotCount;
+      const selected = autoFillSelectedSlots(state.studio.selectedSlotIds, state.capturedPool, slotCap);
+      effects.push({ type: 'PLAY_SOUND', sound: 'complete' });
+      effects.push({ type: 'PERSIST_DRAFT' });
+      return {
+        state: {
+          ...state,
+          config: { ...state.config, layoutId: targetLayout },
+          studio: sanitizeStudio(
+            { ...state.studio, layoutId: targetLayout, selectedSlotIds: selected },
+            state.capturedPool,
+          ),
+          fsm: { phase: 'studio_edit', sourceMode: 'upload' },
+          cameraSwitching: false,
+          activeCameraId: null,
           lastError: null,
         },
         effects,

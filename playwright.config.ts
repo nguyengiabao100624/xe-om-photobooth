@@ -12,7 +12,7 @@ export default defineConfig({
     timeout: 10_000,
   },
   use: {
-    baseURL: 'http://127.0.0.1:4177',
+    baseURL: 'http://localhost:4177',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'off',
@@ -67,7 +67,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npx vite preview --host 127.0.0.1 --port 4177 --strictPort',
+    command: 'npx vite preview --host localhost --port 4177 --strictPort',
     port: 4177,
     reuseExistingServer: false,
     timeout: 60_000,

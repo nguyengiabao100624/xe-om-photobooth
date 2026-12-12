@@ -127,8 +127,23 @@ export type CountdownSeconds = 0 | 1 | 3 | 5 | 10;
 
 export type CaptureMode = 'exact' | 'pick-best';
 export type ViewfinderAspect = '4:3' | '3:4' | '1:1' | '16:9';
-export type FrameBorderScale = 'thin' | 'normal' | 'thick';
+export type FrameBorderScale = 'thin' | 'normal' | 'thick' | 'extra-thick';
 export type SlotCornerStyle = 'sharp' | 'soft' | 'rounded' | 'pill';
+export type SlotBorderStyleId =
+  | 'none'
+  | 'solid-glow'
+  | 'cute-hearts'
+  | 'sakura-petal'
+  | 'starlight-idol'
+  | 'cat-ears-frame'
+  | 'bunny-ribbon'
+  | 'pearl-princess'
+  | 'game-gold-rpg'
+  | 'game-cyber-neon'
+  | 'cloud-pastel'
+  | 'polaroid-tape'
+  | 'film-sprocket'
+  | 'stitch-scrapbook';
 
 export type MirrorExportMode = 'mirror-as-preview' | 'unmirror-true-text';
 
@@ -255,6 +270,12 @@ export interface FrameConfig {
   customOverlayName: string | null;
   borderScale?: FrameBorderScale;
   slotCornerStyle?: SlotCornerStyle;
+  /** Decorative border/avatar frame drawn around EACH individual photo slot */
+  slotBorderStyle?: SlotBorderStyleId;
+  /** Custom tint color for per-slot decorative border */
+  slotBorderColor?: string | null;
+  /** Exact per-slot photo aspect ratio synced from Booth framing (3:4, 4:3, 1:1, 16:9) */
+  slotAspect?: ViewfinderAspect;
 }
 
 export interface StudioDocument {
@@ -265,6 +286,8 @@ export interface StudioDocument {
   checkIn: CheckInMeta;
   overlays: OverlayItem[];
   mirrorExportMode: MirrorExportMode;
+  /** Optional animated Live Atmosphere FX rendered smoothly in Live Moment Video 24 FPS & Boomerang GIF */
+  liveFxId?: string;
 }
 
 export interface BoothConfig {
@@ -362,6 +385,8 @@ export type BoothEvent =
   | { type: 'CANCEL_CAPTURE' }
   | { type: 'SHUTTER_COMPLETE'; photo: CapturedPhoto }
   | { type: 'ADD_UPLOADED_PHOTOS'; photos: CapturedPhoto[] }
+  | { type: 'REMOVE_UPLOADED_PHOTO'; photoId: string }
+  | { type: 'ENTER_STUDIO_FROM_UPLOAD' }
   | { type: 'TOGGLE_SELECT_PHOTO'; photoId: string }
   | { type: 'REORDER_SELECTED_SLOTS'; fromIndex: number; toIndex: number }
   | { type: 'CONFIRM_SELECTION' }

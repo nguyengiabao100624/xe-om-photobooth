@@ -31,29 +31,29 @@ import { BeforeAfterFilterLab } from '@/ui/components/BeforeAfterFilterLab';
 import { HeroStripShowcase } from '@/ui/components/HeroStripShowcase';
 
 const MARQUEE_TAGS_VI = [
-  'KOREAN 4-CUT',
-  'HARU GLOW',
+  'MIỄN PHÍ 100% · 0Đ',
+  '109 AR & 14 LIVE FX',
+  '14 VIỀN AVATAR GAME',
   '300 DPI CHUẨN IN',
   'CHẤM CÔNG GIỜ THỰC',
   'CHỤP 6 CHỌN 4',
-  'SAIGON SUNSHINE',
-  'POSE · FLASH · PRINT',
-  'BOOMERANG GIF',
+  'TỶ LỆ CHUẨN 3:4 & 16:9',
+  'VIDEO LIVE 24 FPS',
   'POSTER STORY 9:16',
-  '100% TẠI MÁY · RIÊNG TƯ',
+  '100% TẠI MÁY · xeomptb.io.vn',
 ];
 
 const MARQUEE_TAGS_EN = [
-  'KOREAN 4-CUT',
-  'HARU GLOW',
+  '100% FREE · NO APP',
+  '109 AR & 14 LIVE FX',
+  '14 GAME AVATAR BORDERS',
   '300 DPI PRINT READY',
   'LIVE CHECK-IN STAMP',
   'SHOOT 6 PICK 4',
-  'SAIGON SUNSHINE',
-  'POSE · FLASH · PRINT',
-  'BOOMERANG GIF',
+  'TRUE 3:4 & 16:9 OUTPUT',
+  '24 FPS LIVE VIDEO',
   '9:16 EDITORIAL STORY',
-  '100% LOCAL · ZERO UPLOAD',
+  '100% LOCAL · xeomptb.io.vn',
 ];
 
 export function LandingPage() {
@@ -85,12 +85,13 @@ export function LandingPage() {
     let cancelled = false;
     void generateDriverDecalCanvas({
       targetUrl: 'https://xeomptb.io.vn/',
-      headline: locale === 'vi' ? 'KẸT XE CHÁN QUÁ?' : 'STUCK IN TRAFFIC?',
+      headline: locale === 'vi' ? 'CHỤP 4-CUT FREE' : 'FREE 4-CUT BOOTH',
       subline:
         locale === 'vi'
-          ? 'QUÉT CHỤP PHOTOBOOTH 4-CUT · CHẤM CÔNG NGAY!'
-          : 'SCAN FOR FREE 4-CUT STUDIO & CHECK-IN!',
-      driverTag: 'XE ÔM PTB · 5★ FREE STUDIO',
+          ? 'Quét chụp ngay · Không tải app'
+          : 'Scan & shoot · No app needed',
+      driverTag: locale === 'vi' ? '✓ MIỄN PHÍ 100% · 0Đ' : '✓ 100% FREE · NO FEES',
+      templateId: 'minimal-white',
       locale,
     })
       .then((c) => {

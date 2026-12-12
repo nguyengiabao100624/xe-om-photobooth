@@ -589,23 +589,18 @@ export const useBoothStore = create<BoothStoreState>((set, get) => {
         }
 
         // 3. Fallback when browser HAL locks front camera optical zoom at 1.0x:
-        //    Unlock MAXIMUM full-sensor uncropped field of view (3:4 portrait on phone / 4:3 landscape)
-        //    so ZERO percent of the sensor is cropped away!
-        const isPortraitPhone =
-          typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
-        const widestAspect = isPortraitPhone ? '3:4' : '4:3';
+        //    Keep the user's chosen viewfinderAspect (NEVER force 16:9 or 1:1 back to 3:4!)
+        //    and reset digital zoom cleanly to 1.0x so maximum uncropped sensor width is used.
         set({ digitalZoomFactor: 1.0 });
         dispatch({
           type: 'UPDATE_CONFIG',
-          patch: { cameraZoom: 0.5, viewfinderAspect: widestAspect },
+          patch: { cameraZoom: 0.5 },
         });
         if (opts?.notifyWideFallback) {
           showToast(
             booth.config.locale === 'vi'
-              ? isPortraitPhone
-                ? 'Đã mở góc rộng toàn cảm biến 3:4 (Chrome khóa lens 0.5× cam trước — bấm lật cam sau nếu máy hỗ trợ 0.5×)'
-                : 'Đã mở góc rộng tối đa cảm biến (không cắt khung)'
-              : 'Max full-sensor wide framing enabled (browser locks 0.5× optical front lens)',
+              ? 'Đã mở góc rộng tối đa trên cảm biến hiện tại (Chrome khóa lens 0.5× cam trước — thử lật cam sau nếu máy hỗ trợ)'
+              : 'Max uncropped sensor view enabled (browser locks 0.5× optical front lens)',
           );
         }
         return;

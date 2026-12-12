@@ -132,7 +132,7 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // 5. Mobile Booth with Real 478-pt Live AR Face Prop (5* Helmet) + Ring Light + Check-In active!
+    // 5. Mobile Booth with Real 478-pt Live AR Face Prop (5* Helmet) + 109-AR Horizontal Carousel + Ring Light + Check-In active!
     await page.getByTestId('hero-start-checkin').click();
     await enterDemoBooth(page);
     await page.getByTestId('booth-ar-prop-helmet').click();
@@ -140,15 +140,16 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       timeout: 15_000,
     });
     await page.waitForTimeout(300);
+    await assertNoOverflow(page, 'Booth Mobile 390 AR Carousel');
+    await page.screenshot({
+      path: path.join(AUDIT_DIR, '05-booth-mobile-390.png'),
+      fullPage: false,
+    });
     await page.getByRole('tab', { name: /Đèn mặt|Ring Light/i }).click();
     await expect(page.getByTestId('toggle-shutter-flash')).toBeVisible();
     expect(await page.getByTestId('toggle-shutter-flash').count()).toBe(1);
     await page.getByRole('button', { name: /Đào Hàn|Korean Peach/i }).click();
     await assertNoOverflow(page, 'Booth Mobile 390');
-    await page.screenshot({
-      path: path.join(AUDIT_DIR, '05-booth-mobile-390.png'),
-      fullPage: false,
-    });
 
     // 6. Mobile Landscape 844x390 — verify zero overflow & shutter stays cleanly inside viewport
     await page.setViewportSize({ width: 844, height: 390 });
@@ -178,9 +179,17 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
       fullPage: false,
     });
 
-    // Test 0.5x Wide preset button on viewfinder
+    // Test 16:9 Wide Aspect MUST stay true horizontal 16:9 (NEVER flipped to 3:4!) even after clicking 0.5x Wide!
+    await page.getByTestId('booth-aspect-16:9').click();
+    await page.waitForTimeout(220);
     await page.getByTestId('viewfinder-zoom-0.5').click();
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(220);
+    const wideStageBox = await page.getByTestId('viewfinder-stage').boundingBox();
+    expect(wideStageBox).not.toBeNull();
+    expect(
+      wideStageBox!.width / wideStageBox!.height,
+      '16:9 viewfinder MUST remain landscape (~1.77), NEVER portrait 3:4!',
+    ).toBeGreaterThan(1.55);
 
     // Test Viewfinder Framing Ratio (1:1 Square) & Live Camera Zoom (1.9x) visibly alter preview!
     await page.getByTestId('booth-aspect-1:1').click();
@@ -322,15 +331,17 @@ test.describe('V2 Real-User Exhaustive Interactive & 16-Screen Pixel Visual Audi
     const sigAfterZoom = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
     expect(sigAfterZoom).not.toBe(sigBeforeZoom);
 
-    // Test Frame Border Thickness & Slot Corner Roundness visibly update the Studio strip!
+    // Test Frame Border Thickness (incl. XL extra-thick), Slot Corner Roundness & Cute Game-Avatar Per-Slot Border visibly update Studio strip!
     const sigBeforeBorder = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
-    await page.getByTestId('frame-border-thick').click();
+    await page.getByTestId('frame-border-extra-thick').click();
     await page.getByTestId('frame-radius-rounded').click();
-    await page.waitForTimeout(220);
+    await page.getByTestId('slot-border-cat-ears-frame').click();
+    await page.waitForTimeout(240);
     const sigAfterBorder = await getCanvasSignature(page, '[data-testid="studio-strip-canvas"]');
     expect(sigAfterBorder).not.toBe(sigBeforeBorder);
     await page.getByTestId('frame-border-normal').click();
     await page.getByTestId('frame-radius-soft').click();
+    await page.waitForTimeout(200);
 
     await checkWcagAA(page, 'Studio Tab Frame (Darkroom)');
     // Verify entire 1x4 strip canvas fits cleanly inside desktop viewport (zero bottom clipping!)

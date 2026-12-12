@@ -8,6 +8,8 @@ import {
 } from '@/core/layouts/layoutSolver';
 import { shutterAudio, type BoothSoundKind } from '@/engine/audio/shutterSynth';
 import { computeSplitZoom } from '@/engine/camera/cameraManager';
+import { AR_CATEGORIES, AR_EFFECT_CATALOG, LIVE_FX_OPTIONS } from '@/engine/ar/arCatalog';
+import { SLOT_BORDER_CATALOG, SLOT_BORDER_SWATCHES } from '@/engine/compositor/slotBorders';
 
 interface RecordedGain {
   peak: number;
@@ -181,15 +183,61 @@ describe('V5 Audible Studio Audio Engine, Booth Zoom/Framing & Pick-Best 4/6/8 P
       const thin = solveLayoutGeometry(lid, 1, { borderScale: 'thin', slotCornerStyle: 'sharp' });
       const normal = solveLayoutGeometry(lid, 1, { borderScale: 'normal', slotCornerStyle: 'soft' });
       const thick = solveLayoutGeometry(lid, 1, { borderScale: 'thick', slotCornerStyle: 'pill' });
+      const extraThick = solveLayoutGeometry(lid, 1, { borderScale: 'extra-thick', slotCornerStyle: 'pill' });
 
       expect(thin.outerPaddingX).toBeLessThan(normal.outerPaddingX);
       expect(normal.outerPaddingX).toBeLessThan(thick.outerPaddingX);
+      expect(thick.outerPaddingX).toBeLessThan(extraThick.outerPaddingX);
       expect(thin.slotRadius).toBe(0);
       expect(thick.slotRadius).toBeGreaterThan(normal.slotRadius);
-      for (const s of [...thin.slots, ...thick.slots]) {
+      for (const s of [...thin.slots, ...extraThick.slots]) {
         expect(s.width).toBeGreaterThan(20);
         expect(s.height).toBeGreaterThan(20);
       }
+
+      // Exact slotAspect fidelity: 3:4 -> 0.75 portrait, 16:9 -> 1.78 landscape across ALL 7 layouts!
+      const geom34 = solveLayoutGeometry(lid, 1, { slotAspect: '3:4' });
+      const geom169 = solveLayoutGeometry(lid, 1, { slotAspect: '16:9' });
+      for (const s of geom34.slots) {
+        expect(s.width / s.height).toBeCloseTo(3 / 4, 1);
+      }
+      for (const s of geom169.slots) {
+        expect(s.width / s.height).toBeCloseTo(16 / 9, 1);
+      }
     }
+  });
+
+  it('V6 Catalog Proof: 109 distinct Studio AR Effects (incl. 14 Live FX), 14 Game-Avatar Slot Borders & Upload Studio FSM enter flow', () => {
+    expect(AR_EFFECT_CATALOG.length).toBe(109);
+    const ids = new Set(AR_EFFECT_CATALOG.map((e) => e.id));
+    expect(ids.size).toBe(109);
+    expect(LIVE_FX_OPTIONS.length).toBe(15); // none + 14 live FX
+    expect(AR_CATEGORIES.length).toBe(11);
+
+    for (const eff of AR_EFFECT_CATALOG) {
+      expect(eff.labelVi.trim().length).toBeGreaterThan(0);
+      expect(eff.labelEn.trim().length).toBeGreaterThan(0);
+    }
+
+    expect(SLOT_BORDER_CATALOG.length).toBe(14);
+    expect(SLOT_BORDER_SWATCHES.length).toBeGreaterThanOrEqual(8);
+
+    // Partial upload (2 photos for 4-slot layout) stays in upload preview, then ENTER_STUDIO_FROM_UPLOAD auto-adapts to duo-1x2!
+    let s = createInitialBoothState();
+    s = boothReducer(s, { type: 'ACTIVATE_UPLOAD_MODE' }).state;
+    s = boothReducer(s, {
+      type: 'ADD_UPLOADED_PHOTOS',
+      photos: [
+        { id: 'up1', dataUrl: 'data:image/png;base64,AAA', width: 800, height: 1066, capturedAt: 1, mirrored: false, source: 'upload', crop: { offsetX: 0, offsetY: 0, zoom: 1 } },
+        { id: 'up2', dataUrl: 'data:image/png;base64,BBB', width: 800, height: 1066, capturedAt: 2, mirrored: false, source: 'upload', crop: { offsetX: 0, offsetY: 0, zoom: 1 } },
+      ],
+    }).state;
+    expect(s.fsm.phase).toBe('preview');
+    expect(s.capturedPool.length).toBe(2);
+
+    s = boothReducer(s, { type: 'ENTER_STUDIO_FROM_UPLOAD' }).state;
+    expect(s.fsm.phase).toBe('studio_edit');
+    expect(s.studio.layoutId).toBe('duo-1x2');
+    expect(s.studio.selectedSlotIds).toEqual(['up1', 'up2']);
   });
 });

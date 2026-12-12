@@ -19,17 +19,19 @@ export function DriverDecalModal() {
 
   const defaultUrl = 'https://xeomptb.io.vn/';
 
-  const [templateId, setTemplateId] = useState<DecalTemplateId>('hivis-street');
+  const [templateId, setTemplateId] = useState<DecalTemplateId>('minimal-white');
   const [targetUrl, setTargetUrl] = useState(defaultUrl);
   const [headline, setHeadline] = useState(
-    locale === 'vi' ? 'KẸT XE CHÁN QUÁ?' : 'STUCK IN TRAFFIC?',
+    locale === 'vi' ? 'CHỤP 4-CUT FREE' : 'FREE 4-CUT BOOTH',
   );
   const [subline, setSubline] = useState(
     locale === 'vi'
-      ? 'QUÉT CHỤP PHOTOBOOTH 4-CUT · CHẤM CÔNG NGAY!'
-      : 'SCAN FOR FREE 4-CUT STUDIO & CHECK-IN!',
+      ? 'Quét chụp ngay · Không tải app'
+      : 'Scan & shoot · No app needed',
   );
-  const [driverTag, setDriverTag] = useState('XE ÔM PTB · 5★ FREE STUDIO');
+  const [driverTag, setDriverTag] = useState(
+    locale === 'vi' ? '✓ MIỄN PHÍ 100% · 0Đ' : '✓ 100% FREE · NO FEES',
+  );
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

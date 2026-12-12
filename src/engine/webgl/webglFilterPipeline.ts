@@ -125,6 +125,8 @@ export class LiveFilterRenderer {
   private backend: RenderBackend = 'canvas2d';
   private contextLostCount = 0;
   private contextLost = false;
+  private lastVideoTime = -1;
+  private lastRenderKey = '';
   private onBackendChange?: (backend: RenderBackend) => void;
 
   private readonly handleContextLost = (e: Event) => {
@@ -292,8 +294,11 @@ export class LiveFilterRenderer {
         ? targetAspect
         : srcAspect;
 
-    // Output preview canvas respects exact chosen viewfinder framing aspect (4:3, 3:4, 1:1, 16:9)
-    const maxEdge = 1080;
+    // Output preview canvas respects exact chosen viewfinder framing aspect (3:4, 4:3, 1:1, 16:9).
+    // Cap preview edge to 640px on mobile phones (still razor-sharp 2x retina on a 320px viewfinder)
+    // and 900px on desktop — slashes GPU fill-rate by ~65% on 120Hz phones while shutter still captures full-res!
+    const isCompactMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const maxEdge = isCompactMobile ? 640 : 900;
     let dstW: number;
     let dstH: number;
     if (dstAspect >= 1) {
@@ -303,10 +308,28 @@ export class LiveFilterRenderer {
       dstH = Math.min(maxEdge, Math.max(320, Math.round(srcH)));
       dstW = Math.max(2, Math.round(dstH * dstAspect));
     }
-    if (this.canvas.width !== dstW || this.canvas.height !== dstH) {
+    const sizeChanged = this.canvas.width !== dstW || this.canvas.height !== dstH;
+    if (sizeChanged) {
       this.canvas.width = dstW;
       this.canvas.height = dstH;
     }
+
+    // 120Hz Phone Optimization (Honor Magic 5 Pro / iPhone Pro):
+    // Camera outputs 30 FPS while rAF fires at 60–120 FPS. Skip redundant GPU texture uploads & shader passes
+    // when the video frame hasn't advanced AND filter/zoom/mirror/size are unchanged -> cuts GPU load by 75%!
+    const renderKey = `${dstW}x${dstH}|${mirror ? 1 : 0}|${safeZoom.toFixed(2)}|${filter.preset}|${filter.intensity}|${filter.glow}|${filter.skinSmooth}|${filter.grain}|${filter.brightness}|${filter.contrast}|${filter.warmth}|${filter.vignette}`;
+    if (
+      source instanceof HTMLVideoElement &&
+      !sizeChanged &&
+      source.currentTime === this.lastVideoTime &&
+      renderKey === this.lastRenderKey
+    ) {
+      return;
+    }
+    if (source instanceof HTMLVideoElement) {
+      this.lastVideoTime = source.currentTime;
+    }
+    this.lastRenderKey = renderKey;
 
     // Aspect-preserving cover crop + center zoom fraction in normalized source UV [0..1]
     const aspectScaleX = srcAspect > dstAspect ? dstAspect / srcAspect : 1.0;

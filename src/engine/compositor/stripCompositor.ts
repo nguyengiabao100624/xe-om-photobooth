@@ -16,6 +16,7 @@ import type {
   TextOverlay,
 } from '@/core/types';
 import { FRAME_STYLES, STICKER_BY_ID } from '@/engine/compositor/frameStyles';
+import { drawSlotBorderDecor } from '@/engine/compositor/slotBorders';
 import { applyFilterToImageData } from '@/engine/webgl/filterPresets';
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -586,11 +587,13 @@ export async function composeTopDecorLayerCanvas(options: {
   const baseGeom = solveLayoutGeometry(studio.layoutId, 1, {
     borderScale: studio.frame.borderScale,
     slotCornerStyle: studio.frame.slotCornerStyle,
+    slotAspect: studio.frame.slotAspect,
   });
   const actualScale = width / Math.max(1, baseGeom.width);
   const geom = solveLayoutGeometry(studio.layoutId, actualScale, {
     borderScale: studio.frame.borderScale,
     slotCornerStyle: studio.frame.slotCornerStyle,
+    slotAspect: studio.frame.slotAspect,
   });
 
   const canvas = document.createElement('canvas');
@@ -598,6 +601,18 @@ export async function composeTopDecorLayerCanvas(options: {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
+
+  if (studio.frame.slotBorderStyle && studio.frame.slotBorderStyle !== 'none') {
+    for (const slot of geom.slots) {
+      drawSlotBorderDecor(
+        ctx,
+        slot,
+        geom.slotRadius,
+        studio.frame.slotBorderStyle,
+        studio.frame.slotBorderColor,
+      );
+    }
+  }
 
   if (studio.frame.customOverlayDataUrl) {
     try {
@@ -650,6 +665,7 @@ export async function composeStripCanvas(
   const geomOpts = {
     borderScale: studio.frame.borderScale,
     slotCornerStyle: studio.frame.slotCornerStyle,
+    slotAspect: studio.frame.slotAspect,
   };
   const geom = solveLayoutGeometry(studio.layoutId, scale, geomOpts);
   const actualScale = geom.width / solveLayoutGeometry(studio.layoutId, 1, geomOpts).width;
@@ -818,6 +834,19 @@ export async function composeStripCanvas(
   // Reclaim scratch canvas VRAM immediately
   slotScratch.width = 0;
   slotScratch.height = 0;
+
+  // 2.5. Per-Slot Cute Game-Avatar / Sticker Decorative Borders (unclipped so corner charms & ears pop cleanly!)
+  if (studio.frame.slotBorderStyle && studio.frame.slotBorderStyle !== 'none') {
+    for (const slot of geom.slots) {
+      drawSlotBorderDecor(
+        ctx,
+        slot,
+        geom.slotRadius,
+        studio.frame.slotBorderStyle,
+        studio.frame.slotBorderColor,
+      );
+    }
+  }
 
   // 3. Optional Custom Transparent PNG Frame / Idol Overlay
   if (studio.frame.customOverlayDataUrl) {

@@ -28,6 +28,15 @@ export function SelectShotsView() {
   const slotCap = layoutMeta.slotCount;
   const selectedIds = booth.studio.selectedSlotIds;
   const isFull = selectedIds.length >= slotCap;
+  const activeAspect = booth.studio.frame.slotAspect ?? booth.config.viewfinderAspect ?? '4:3';
+  const thumbAspectClass =
+    activeAspect === '3:4'
+      ? 'aspect-[3/4]'
+      : activeAspect === '1:1'
+        ? 'aspect-square'
+        : activeAspect === '16:9'
+          ? 'aspect-video'
+          : 'aspect-[4/3]';
 
   const handleClearSelection = () => {
     for (const id of [...selectedIds]) {
@@ -65,11 +74,13 @@ export function SelectShotsView() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-5 pb-safe sm:px-6 sm:py-8">
       <input
+        id="select-add-more-input"
         ref={addMoreInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/*"
         multiple
-        className="hidden"
+        aria-label={locale === 'vi' ? 'Tải thêm ảnh vào kho chọn' : 'Upload more photos'}
+        className="sr-only"
         onChange={(e) => void handleUploadExtra(e.target.files)}
         data-testid="select-add-more-input"
       />
@@ -208,7 +219,7 @@ export function SelectShotsView() {
               return (
                 <div
                   key={`empty-${idx}`}
-                  className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-2 text-center"
+                  className={`flex ${thumbAspectClass} flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-2 text-center`}
                   style={{
                     borderColor: 'var(--border-strong)',
                     backgroundColor: 'var(--bg)',
@@ -233,7 +244,7 @@ export function SelectShotsView() {
                   boxShadow: 'var(--shadow-sm)',
                 }}
               >
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg">
+                <div className={`relative ${thumbAspectClass} w-full overflow-hidden rounded-lg`}>
                   <img
                     src={photo.dataUrl}
                     alt={`Slot ${idx + 1}`}
@@ -319,7 +330,7 @@ export function SelectShotsView() {
               onClick={() => dispatch({ type: 'TOGGLE_SELECT_PHOTO', photoId: photo.id })}
               aria-pressed={isSelected}
               data-testid={`contact-shot-${idx}`}
-              className="group relative aspect-[4/3] overflow-hidden rounded-2xl border-2 text-left transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+              className={`group relative ${thumbAspectClass} overflow-hidden rounded-2xl border-2 text-left transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]`}
               style={{
                 borderColor: isSelected ? 'var(--hivis)' : 'var(--border)',
                 boxShadow: isSelected ? 'var(--shadow-md)' : 'var(--shadow-sm)',

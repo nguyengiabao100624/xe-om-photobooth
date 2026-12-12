@@ -1,5 +1,6 @@
 import { applyPalette, GIFEncoder, quantize } from 'gifenc';
 import { computeCoverCrop, solveLayoutGeometry } from '@/core/layouts/layoutSolver';
+import { drawLiveAtmosphereFx, type LiveAtmosphereFxId } from '@/engine/ar/faceArEngine';
 import type {
   CapturedPhoto,
   ExportFormat,
@@ -172,6 +173,7 @@ async function renderDecoratedBoomerangFrames(
   const baseGeom = solveLayoutGeometry(studio.layoutId, 1, {
     borderScale: studio.frame.borderScale,
     slotCornerStyle: studio.frame.slotCornerStyle,
+    slotAspect: studio.frame.slotAspect,
   });
   const targetScale = Math.min(0.62, 680 / Math.max(baseGeom.width, baseGeom.height));
 
@@ -209,6 +211,13 @@ async function renderDecoratedBoomerangFrames(
       scale: targetScale,
       slotOverrides,
     });
+    const activeLiveFx = (studio.liveFxId ?? 'none') as LiveAtmosphereFxId;
+    if (activeLiveFx !== 'none') {
+      const fctx = frameCanvas.getContext('2d');
+      if (fctx) {
+        drawLiveAtmosphereFx(fctx, activeLiveFx, frameCanvas.width, frameCanvas.height, step * 180);
+      }
+    }
     canvases.push(frameCanvas);
   }
 
@@ -275,6 +284,7 @@ async function prepareLiveReelRenderer(
   const geomOpts = {
     borderScale: studio.frame.borderScale,
     slotCornerStyle: studio.frame.slotCornerStyle,
+    slotAspect: studio.frame.slotAspect,
   };
   const masterGeom = solveLayoutGeometry(studio.layoutId, 0.72, geomOpts);
   const stageScale = drawStripW / masterGeom.width;
@@ -547,6 +557,12 @@ async function prepareLiveReelRenderer(
 
     // 4. Composite transparent top decor layer (stickers, AI glasses/helmets, text, brush, ink stamp) cleanly OVER live slots!
     ctx.drawImage(topDecorLayer, stripX, stripY + slideOffsetY);
+
+    // 5. Render Live Atmosphere FX (Sakura petals, floating hearts, butterflies, stardust, snowfall, neon rain...) at smooth 24 FPS!
+    const liveFxId = (studio.liveFxId ?? 'none') as LiveAtmosphereFxId;
+    if (liveFxId !== 'none') {
+      drawLiveAtmosphereFx(ctx, liveFxId, width, height, (frameIndex / fps) * 1000);
+    }
   };
 
   return {

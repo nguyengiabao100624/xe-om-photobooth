@@ -20,6 +20,7 @@ import {
   Palette,
   Printer,
   Shuffle,
+  Sparkle,
   Sticker,
   TextAlignCenter,
   TextAlignLeft,
@@ -62,6 +63,7 @@ import type {
 import {
   AR_FACE_PROPS,
   faceArEngine,
+  LIVE_FX_OPTIONS,
   resolvePropPlacementForFace,
   type ArFacePropId,
 } from '@/engine/ar/faceArEngine';
@@ -73,6 +75,7 @@ import {
   type FrameCategory,
   type StickerCategory,
 } from '@/engine/compositor/frameStyles';
+import { SLOT_BORDER_CATALOG, SLOT_BORDER_SWATCHES } from '@/engine/compositor/slotBorders';
 import { composeStripCanvas } from '@/engine/compositor/stripCompositor';
 import { decodeUploadedImageSafe } from '@/engine/upload/imageDecoder';
 import {
@@ -627,6 +630,7 @@ export function StudioEditorView() {
       const geom = solveLayoutGeometry(booth.studio.layoutId, 1, {
         borderScale: booth.studio.frame.borderScale,
         slotCornerStyle: booth.studio.frame.slotCornerStyle,
+        slotAspect: booth.studio.frame.slotAspect,
       });
       const photoMap = new Map(booth.capturedPool.map((p) => [p.id, p]));
       const baseStickerSize = Math.max(40, Math.round(geom.width * 0.17));
@@ -849,10 +853,12 @@ export function StudioEditorView() {
       }}
     >
       <input
+        id="studio-custom-frame-input"
         ref={customFrameInputRef}
         type="file"
-        accept="image/png,image/webp"
-        className="hidden"
+        accept="image/*"
+        aria-label={locale === 'vi' ? 'Tải khung PNG trong suốt tùy chỉnh' : 'Upload custom PNG frame'}
+        className="sr-only"
         onChange={(e) => void handleCustomFrameUpload(e.target.files?.[0])}
       />
 
@@ -1274,21 +1280,22 @@ export function StudioEditorView() {
                   </div>
                 </div>
 
-                {/* Live Frame Border Size & Slot Corner Roundness Controls */}
+                {/* Live Frame Border Size, Slot Corners & True Output Aspect Ratio Controls */}
                 <div
-                  className="grid grid-cols-1 gap-2 rounded-2xl border p-2.5 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-2.5 rounded-2xl border p-3 sm:grid-cols-2"
                   style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
                 >
                   <div>
-                    <p className="mb-1.5 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
-                      {locale === 'vi' ? 'Độ dày viền khung' : 'Frame Border Size'}
+                    <p className="mb-1.5 text-xs font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi' ? 'Độ dày viền khung ngoài' : 'Outer Frame Border'}
                     </p>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-4 gap-1">
                       {(
                         [
                           { id: 'thin', vi: 'Mỏng', en: 'Thin' },
                           { id: 'normal', vi: 'Chuẩn', en: 'Std' },
                           { id: 'thick', vi: 'Dày', en: 'Wide' },
+                          { id: 'extra-thick', vi: 'Siêu dày', en: 'XL' },
                         ] as const
                       ).map((opt) => {
                         const active = (booth.studio.frame.borderScale ?? 'normal') === opt.id;
@@ -1303,7 +1310,7 @@ export function StudioEditorView() {
                                 frame: { ...prev.frame, borderScale: opt.id },
                               }))
                             }
-                            className="min-h-[28px] rounded-lg border px-1.5 text-[11px] font-bold"
+                            className="min-h-[34px] rounded-xl border px-1 text-[11px] font-bold transition-all active:scale-95"
                             style={{
                               backgroundColor: active ? 'var(--hivis)' : 'var(--surface)',
                               color: active ? 'var(--hivis-ink)' : 'var(--ink)',
@@ -1318,7 +1325,7 @@ export function StudioEditorView() {
                   </div>
 
                   <div>
-                    <p className="mb-1.5 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                    <p className="mb-1.5 text-xs font-bold" style={{ color: 'var(--muted)' }}>
                       {locale === 'vi' ? 'Bo góc ô ảnh' : 'Slot Corners'}
                     </p>
                     <div className="grid grid-cols-4 gap-1">
@@ -1342,7 +1349,7 @@ export function StudioEditorView() {
                                 frame: { ...prev.frame, slotCornerStyle: opt.id },
                               }))
                             }
-                            className="min-h-[28px] rounded-lg border px-1 text-[10px] font-bold"
+                            className="min-h-[34px] rounded-xl border px-1 text-[11px] font-bold transition-all active:scale-95"
                             style={{
                               backgroundColor: active ? 'var(--primary)' : 'var(--surface)',
                               color: active ? 'var(--primary-ink)' : 'var(--ink)',
@@ -1355,18 +1362,290 @@ export function StudioEditorView() {
                       })}
                     </div>
                   </div>
+
+                  <div className="sm:col-span-2">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold" style={{ color: 'var(--muted)' }}>
+                        {locale === 'vi' ? 'Tỉ lệ ô ảnh thành phẩm' : 'Output Slot Ratio'}
+                      </p>
+                      <span className="font-mono-tabular text-[11px] font-bold" style={{ color: 'var(--hivis-text)' }}>
+                        {booth.studio.frame.slotAspect ?? booth.config.viewfinderAspect ?? '4:3'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          { id: '3:4', vi: '3:4 Dọc', en: '3:4' },
+                          { id: '4:3', vi: '4:3 Ngang', en: '4:3' },
+                          { id: '1:1', vi: '1:1 Vuông', en: '1:1' },
+                          { id: '16:9', vi: '16:9 Rộng', en: '16:9' },
+                        ] as const
+                      ).map((opt) => {
+                        const currentAspect =
+                          booth.studio.frame.slotAspect ?? booth.config.viewfinderAspect ?? '4:3';
+                        const active = currentAspect === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={`studio-slot-aspect-${opt.id}`}
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                frame: { ...prev.frame, slotAspect: opt.id },
+                              }))
+                            }
+                            className="font-mono-tabular min-h-[34px] rounded-xl border px-1 text-[11px] font-bold transition-all active:scale-95"
+                            style={{
+                              backgroundColor: active ? 'var(--hivis)' : 'var(--surface)',
+                              color: active ? 'var(--hivis-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            {locale === 'vi' ? opt.vi : opt.en}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Per-Slot Cute Game-Avatar & Sticker Borders (14 Styles + Color Palette — Swipeable!) */}
+                <div
+                  className="space-y-2.5 rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                  data-testid="slot-border-section"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-bold">
+                      <Sparkle size={14} weight="fill" style={{ color: 'var(--hivis)' }} aria-hidden="true" />
+                      <span>
+                        {locale === 'vi'
+                          ? 'Viền từng tấm ảnh (Avatar Game / Sticker — 14 kiểu)'
+                          : 'Per-Photo Cute & Game Avatar Borders (14)'}
+                      </span>
+                    </span>
+                    {(booth.studio.frame.slotBorderStyle ?? 'none') !== 'none' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStudioWithHistory((prev) => ({
+                            ...prev,
+                            frame: {
+                              ...prev.frame,
+                              slotBorderStyle: 'none',
+                              slotBorderColor: null,
+                            },
+                          }))
+                        }
+                        className="rounded-lg border px-2 py-0.5 text-[11px] font-bold"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        {locale === 'vi' ? 'Tắt viền' : 'Clear'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Horizontal swipeable cute avatar/sticker border strip */}
+                  <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+                    {SLOT_BORDER_CATALOG.map((item) => {
+                      const active = (booth.studio.frame.slotBorderStyle ?? 'none') === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`slot-border-${item.id}`}
+                          onClick={() =>
+                            updateStudioWithHistory((prev) => ({
+                              ...prev,
+                              frame: {
+                                ...prev.frame,
+                                slotBorderStyle: item.id,
+                                slotBorderColor:
+                                  item.id === 'none' ? null : (prev.frame.slotBorderColor ?? null),
+                              },
+                            }))
+                          }
+                          className="flex min-h-[60px] min-w-[82px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center transition-all active:scale-95"
+                          style={{
+                            backgroundColor: active ? 'var(--hivis-soft)' : 'var(--surface)',
+                            borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                          }}
+                        >
+                          <span className="flex items-center gap-1 text-base leading-none">
+                            <span aria-hidden="true">{item.iconEmoji}</span>
+                            {item.id !== 'none' && (
+                              <span
+                                className="inline-block h-2.5 w-2.5 rounded-full border border-black/15"
+                                style={{ backgroundColor: item.defaultColor }}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          <span className="line-clamp-1 w-full text-[10px] font-bold">
+                            {locale === 'vi' ? item.labelVi : item.labelEn}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Per-slot border color swatches + unlimited color picker */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="shrink-0 text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi' ? 'Màu viền ô' : 'Slot color'}
+                    </span>
+                    <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+                      {SLOT_BORDER_SWATCHES.map((sw) => {
+                        const active = booth.studio.frame.slotBorderColor === sw.hex;
+                        return (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            aria-label={`Slot border color ${sw.labelVi}`}
+                            title={sw.labelVi}
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                frame: {
+                                  ...prev.frame,
+                                  slotBorderStyle:
+                                    !prev.frame.slotBorderStyle || prev.frame.slotBorderStyle === 'none'
+                                      ? 'solid-glow'
+                                      : prev.frame.slotBorderStyle,
+                                  slotBorderColor: sw.hex,
+                                },
+                              }))
+                            }
+                            className="h-7 w-7 shrink-0 rounded-full border-2 transition-transform active:scale-90"
+                            style={{
+                              backgroundColor: sw.hex,
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                              boxShadow: active ? '0 0 0 2px var(--hivis-soft)' : undefined,
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="color"
+                      aria-label={locale === 'vi' ? 'Chọn màu viền từng tấm' : 'Pick slot border color'}
+                      data-testid="slot-border-color-picker"
+                      value={booth.studio.frame.slotBorderColor || '#f43f5e'}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'UPDATE_STUDIO',
+                          studio: {
+                            ...booth.studio,
+                            frame: {
+                              ...booth.studio.frame,
+                              slotBorderStyle:
+                                !booth.studio.frame.slotBorderStyle ||
+                                booth.studio.frame.slotBorderStyle === 'none'
+                                  ? 'solid-glow'
+                                  : booth.studio.frame.slotBorderStyle,
+                              slotBorderColor: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                      className="h-7 w-7 shrink-0 cursor-pointer rounded border-0 bg-transparent p-0"
+                    />
+                  </div>
+                </div>
+
+                {/* Prominent Outer Frame Background Color Picker (Like Real Korean Photobooth Machines!) */}
+                <div
+                  className="space-y-2 rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">
+                      {locale === 'vi'
+                        ? 'Màu nền khung lớn (Chọn như máy PTB thật)'
+                        : 'Outer Strip Background Color'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold">
+                        <span>{locale === 'vi' ? 'Bảng màu' : 'Picker'}</span>
+                        <input
+                          type="color"
+                          aria-label={
+                            locale === 'vi' ? 'Chọn màu khung tùy ý' : 'Pick custom frame color'
+                          }
+                          value={
+                            booth.studio.frame.customColor ||
+                            FRAME_STYLES[booth.studio.frame.style].bgColor
+                          }
+                          onChange={(e) =>
+                            dispatch({
+                              type: 'UPDATE_STUDIO',
+                              studio: {
+                                ...booth.studio,
+                                frame: { ...booth.studio.frame, customColor: e.target.value },
+                              },
+                            })
+                          }
+                          data-testid="custom-frame-color-picker"
+                          className="h-7 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
+                        />
+                      </label>
+                      {booth.studio.frame.customColor && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStudioWithHistory((prev) => ({
+                              ...prev,
+                              frame: { ...prev.frame, customColor: null },
+                            }))
+                          }
+                          className="rounded-lg border px-2 py-0.5 text-[11px] font-semibold"
+                          style={{ borderColor: 'var(--border)' }}
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
+                    {CUSTOM_FRAME_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Frame color ${hex}`}
+                        onClick={() =>
+                          updateStudioWithHistory((prev) => ({
+                            ...prev,
+                            frame: { ...prev.frame, customColor: hex },
+                          }))
+                        }
+                        className="h-8 w-8 shrink-0 rounded-full border-2 transition-transform hover:scale-110 active:scale-95"
+                        style={{
+                          backgroundColor: hex,
+                          borderColor:
+                            booth.studio.frame.customColor === hex
+                              ? 'var(--hivis)'
+                              : 'var(--border)',
+                          boxShadow:
+                            booth.studio.frame.customColor === hex
+                              ? '0 0 0 2px var(--hivis-soft)'
+                              : undefined,
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
 
                 {/* Categorized 24+ frames with VISUAL MINI-STRIP THUMBNAILS */}
                 <div className="space-y-2.5">
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
                     {FRAME_CATEGORIES.map((cat) => (
                       <button
                         key={cat.id}
                         type="button"
                         data-testid={`frame-cat-${cat.id}`}
                         onClick={() => setFrameCategory(cat.id)}
-                        className="min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-bold transition-all active:scale-[0.97]"
+                        className="min-h-[36px] shrink-0 rounded-full border px-3.5 text-xs font-bold transition-all active:scale-[0.97]"
                         style={{
                           backgroundColor:
                             frameCategory === cat.id ? 'var(--hivis)' : 'var(--bg)',
@@ -1413,82 +1692,6 @@ export function StudioEditorView() {
                         </button>
                       );
                     })}
-                  </div>
-                </div>
-
-                {/* Unlimited Custom Frame Color Picker + Swatches */}
-                <div
-                  className="space-y-2 rounded-2xl border p-3"
-                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold">
-                      {locale === 'vi' ? 'Tự phối màu khung (vô hạn màu)' : 'Custom Frame Color'}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold">
-                        <span>{locale === 'vi' ? 'Bảng màu' : 'Picker'}</span>
-                        <input
-                          type="color"
-                          aria-label={
-                            locale === 'vi' ? 'Chọn màu khung tùy ý' : 'Pick custom frame color'
-                          }
-                          value={
-                            booth.studio.frame.customColor ||
-                            FRAME_STYLES[booth.studio.frame.style].bgColor
-                          }
-                          onChange={(e) =>
-                            dispatch({
-                              type: 'UPDATE_STUDIO',
-                              studio: {
-                                ...booth.studio,
-                                frame: { ...booth.studio.frame, customColor: e.target.value },
-                              },
-                            })
-                          }
-                          data-testid="custom-frame-color-picker"
-                          className="h-7 w-7 cursor-pointer rounded border-0 bg-transparent p-0"
-                        />
-                      </label>
-                      {booth.studio.frame.customColor && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateStudioWithHistory((prev) => ({
-                              ...prev,
-                              frame: { ...prev.frame, customColor: null },
-                            }))
-                          }
-                          className="rounded-lg border px-2 py-0.5 text-[11px] font-semibold"
-                          style={{ borderColor: 'var(--border)' }}
-                        >
-                          Reset
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CUSTOM_FRAME_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        aria-label={`Frame color ${hex}`}
-                        onClick={() =>
-                          updateStudioWithHistory((prev) => ({
-                            ...prev,
-                            frame: { ...prev.frame, customColor: hex },
-                          }))
-                        }
-                        className="h-6 w-6 rounded-full border-2 transition-transform hover:scale-110"
-                        style={{
-                          backgroundColor: hex,
-                          borderColor:
-                            booth.studio.frame.customColor === hex
-                              ? 'var(--hivis)'
-                              : 'var(--border)',
-                        }}
-                      />
-                    ))}
                   </div>
                 </div>
 
@@ -2214,9 +2417,7 @@ export function StudioEditorView() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {AR_FACE_PROPS.filter(
-                      (p) => p.id !== 'none' && p.id !== 'ar-blush-sparkle',
-                    ).map((prop) => (
+                    {AR_FACE_PROPS.filter((p) => Boolean(p.stickerId)).map((prop) => (
                       <button
                         key={prop.id}
                         type="button"
@@ -2649,9 +2850,159 @@ export function StudioEditorView() {
               </div>
             )}
 
-            {/* TAB 5: DPI SELECTOR + MULTI-FORMAT EXPORT */}
+            {/* TAB 5: PRE-PRINT COLOR & LIVE FX PICKER + DPI + MULTI-FORMAT EXPORT */}
             {activeTab === 'export' && (
-              <div className="space-y-2.5">
+              <div className="space-y-3">
+                {/* Pre-print instant Outer Background Color, Per-Slot Border & Live Video FX Picker */}
+                <div
+                  className="space-y-2.5 rounded-2xl border p-3"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                  data-testid="export-preprint-picker"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">
+                      {locale === 'vi'
+                        ? 'Chọn nhanh màu nền khung trước khi in'
+                        : 'Quick Frame Color Before Export'}
+                    </span>
+                    {booth.studio.frame.customColor && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStudioWithHistory((prev) => ({
+                            ...prev,
+                            frame: { ...prev.frame, customColor: null },
+                          }))
+                        }
+                        className="rounded-lg border px-2 py-0.5 text-[10px] font-bold"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <div className="no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5">
+                    {CUSTOM_FRAME_SWATCHES.map((hex) => (
+                      <button
+                        key={`exp-bg-${hex}`}
+                        type="button"
+                        aria-label={`Pre-export frame color ${hex}`}
+                        onClick={() =>
+                          updateStudioWithHistory((prev) => ({
+                            ...prev,
+                            frame: { ...prev.frame, customColor: hex },
+                          }))
+                        }
+                        className="h-8 w-8 shrink-0 rounded-full border-2 transition-transform active:scale-90"
+                        style={{
+                          backgroundColor: hex,
+                          borderColor:
+                            booth.studio.frame.customColor === hex
+                              ? 'var(--hivis)'
+                              : 'var(--border)',
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Quick Per-Slot Cute Border Strip */}
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi' ? 'Viền từng tấm ảnh' : 'Per-Photo Border'}
+                    </span>
+                    <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+                      {SLOT_BORDER_CATALOG.map((item) => {
+                        const active = (booth.studio.frame.slotBorderStyle ?? 'none') === item.id;
+                        return (
+                          <button
+                            key={`exp-sb-${item.id}`}
+                            type="button"
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                frame: {
+                                  ...prev.frame,
+                                  slotBorderStyle: item.id,
+                                  slotBorderColor:
+                                    item.id === 'none'
+                                      ? null
+                                      : (prev.frame.slotBorderColor ?? null),
+                                },
+                              }))
+                            }
+                            className="flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition-all active:scale-95"
+                            style={{
+                              backgroundColor: active ? 'var(--hivis)' : 'var(--surface)',
+                              color: active ? 'var(--hivis-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            <span aria-hidden="true">{item.iconEmoji}</span>
+                            <span>{locale === 'vi' ? item.labelVi : item.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Quick Live Atmosphere FX selector for 24 FPS Video Live & Boomerang GIF */}
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>
+                      {locale === 'vi'
+                        ? 'Hiệu ứng động cho Video Live / GIF'
+                        : 'Animated FX for Live Video / GIF'}
+                    </span>
+                    <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStudioWithHistory((prev) => ({
+                            ...prev,
+                            liveFxId: undefined,
+                          }))
+                        }
+                        className="min-h-[34px] shrink-0 rounded-full border px-2.5 text-[11px] font-bold"
+                        style={{
+                          backgroundColor: !booth.studio.liveFxId ? 'var(--primary)' : 'var(--surface)',
+                          color: !booth.studio.liveFxId ? 'var(--primary-ink)' : 'var(--ink)',
+                          borderColor: !booth.studio.liveFxId ? 'var(--primary)' : 'var(--border)',
+                        }}
+                      >
+                        {locale === 'vi' ? 'Không hiệu ứng' : 'No FX'}
+                      </button>
+                      {LIVE_FX_OPTIONS.filter((fx) => fx.id !== 'none').map((fx) => {
+                        const active = booth.studio.liveFxId === fx.id;
+                        return (
+                          <button
+                            key={fx.id}
+                            type="button"
+                            data-testid={`export-livefx-${fx.id}`}
+                            onClick={() =>
+                              updateStudioWithHistory((prev) => ({
+                                ...prev,
+                                liveFxId: active ? undefined : fx.id,
+                              }))
+                            }
+                            className="flex min-h-[34px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition-all active:scale-95"
+                            style={{
+                              backgroundColor: active ? 'var(--hivis)' : 'var(--surface)',
+                              color: active ? 'var(--hivis-ink)' : 'var(--ink)',
+                              borderColor: active ? 'var(--hivis)' : 'var(--border)',
+                            }}
+                          >
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: fx.primary }}
+                              aria-hidden="true"
+                            />
+                            <span>{locale === 'vi' ? fx.labelVi : fx.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-1.5">
                   {([300, 150] as const).map((dpi) => (
                     <button

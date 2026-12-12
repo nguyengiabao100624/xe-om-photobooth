@@ -2,17 +2,17 @@
 
 :root,
 [data-theme="lightbox"] {
-  /* Figma Make Neon Finalized Bright Modern Studio Palette — pure white, snow-ice surfaces, Coral-Rose, Cobalt & Jade */
-  --bg: #ffffff;
-  --surface: #f8fafc;
-  --surface-2: #f1f5f9;
-  --section-sky: #f4f8ff;
-  --section-sun: #f8fafc;
+  /* Figma Make (Gemini 4 Neon · Max) HARUKI STUDIO V6 Palette — warm ivory canvas, pure elevated white cards, Coral-Rose, Cobalt & Trustworthy Emerald */
+  --bg: #faf9f6;
+  --surface: #ffffff;
+  --surface-2: #f4f2ed;
+  --section-sky: #f5f8ff;
+  --section-sun: #fbf9f5;
   --bezel-bg: rgba(15, 23, 42, 0.03);
   --bezel-ring: rgba(15, 23, 42, 0.08);
   --inner-highlight: rgba(255, 255, 255, 0.98);
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --border: #e7e5e4;
+  --border-strong: #d6d3d1;
   --ink: #0f172a;
   --muted: #475569;
 
@@ -30,11 +30,11 @@
   --primary-soft: #eff6ff;
   --primary-text: #1d4ed8;
 
-  /* Refined Jade Trust & Warm Amber Badges (WCAG 2.2 AA >4.85:1) */
+  /* Trustworthy Emerald Free Badges & Warm Amber Accents (WCAG 2.2 AA >5.4:1) */
   --sunny: #b45309;
   --sunny-soft: #fffbeb;
-  --mint: #0f766e;
-  --mint-soft: #f0fdfa;
+  --mint: #047857;
+  --mint-soft: #ecfdf5;
 
   /* Tactile Coral-Rose Shutter Button */
   --accent: #d62856;
@@ -42,7 +42,7 @@
   --accent-ink: #ffffff;
 
   --danger: #be123c;
-  --success: #0f766e;
+  --success: #047857;
   --warning: #b45309;
 
   --focus-ring: #2563eb;
@@ -418,6 +418,15 @@ body {
 }
 .animate-photo-develop {
   animation: kromaDevelop 1.15s var(--ease-expo) forwards;
+}
+
+/* Smooth touch horizontal swipe rows without cluttered scrollbars */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Strict reduced-motion support (mandatory WCAG & figma-implement-motion Rule 3) */
